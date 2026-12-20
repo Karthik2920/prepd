@@ -127,5 +127,8 @@ export function mockFit({ resume, jd }) {
 
 export function mockReply(messages) {
   const last = messages[messages.length - 1].content;
-  return { reply: `(Mock) You asked: "${short(last, 120)}" Connect a real AI in Settings to get coaching.` };
+  return {
+    reply: `(Mock) You asked: "${short(last, 120)}"\n\nThis is a pretend reply so you can try the page. Pick Claude or Codex in the menu at the top right to get real coaching.`,
+    follow_ups: ["Can you make it shorter?", "What would a strong answer include?"],
+  };
 }

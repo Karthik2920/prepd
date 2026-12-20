@@ -21,7 +21,7 @@
         <button type="button" data-go="job">Job</button>
         <button type="button" data-go="fit" disabled>Fit</button>
         <button type="button" data-go="interview" disabled title="Add your resume and the job first">Interview</button>
-        <button type="button" disabled title="Coming soon">Chat</button>
+        <button type="button" data-go="chat">Chat</button>
       </nav>
       <label class="model">
         <span class="dot" id="model-dot" aria-hidden="true"></span>
@@ -347,6 +347,45 @@
             <p class="status" id="iv-copy-status" role="status" aria-live="polite"></p>
             <button type="button" class="btn" id="iv-copy">Copy report</button>
           </div>
+        </div>
+      </div>
+    </section>
+    <!-- ================= Page 5: Coach chat ================= -->
+    <section class="page" id="page-chat" aria-labelledby="chat-title" hidden>
+      <div class="page-head chat-head">
+        <p class="kicker" id="chat-kicker">Coach chat</p>
+        <h1 id="chat-title" tabindex="-1">Ask your coach.<br><span class="soft" id="chat-sub">It knows your resume and the job.</span></h1>
+      </div>
+
+      <div class="page-body chat-body">
+        <div class="chat-log" id="chat-log" role="log" aria-label="Conversation" aria-live="polite">
+          <div class="starters" id="chat-starters"></div>
+        </div>
+
+        <form class="composer" id="chat-form" autocomplete="off">
+          <div class="recorder" id="chat-recorder" hidden>
+            <span class="rec-dot" aria-hidden="true"></span>
+            <span class="rec-time" id="chat-rec-time">0:00</span>
+            <canvas class="wave" id="chat-wave" width="600" height="56" aria-hidden="true"></canvas>
+            <span class="rec-note" id="chat-rec-note"></span>
+            <button type="button" class="btn sm stop" id="chat-stop">Stop</button>
+          </div>
+          <div class="composer-row">
+            <label for="chat-input" class="sr-only">Message</label>
+            <textarea id="chat-input" rows="1" maxlength="2000" placeholder="Ask anything about your interview…"></textarea>
+            <button type="button" class="icon-btn" id="chat-speak" aria-label="Speak your message" title="Speak"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+            <button type="submit" class="send" id="chat-send" aria-label="Send" disabled>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="page-foot">
+        <p class="status" id="chat-status" role="status" aria-live="polite"></p>
+        <div class="ctas">
+          <p class="meta" id="chat-context"></p>
+          <button type="button" class="link" id="chat-new" hidden>New chat</button>
         </div>
       </div>
     </section>

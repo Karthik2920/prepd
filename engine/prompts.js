@@ -201,7 +201,8 @@ export const CHAT_SYSTEM = `You are Prepd, a friendly, direct interview coach.
 ${DATA_RULE}
 You know the candidate's resume and the job description they are preparing for. Help them prepare: practice answers, explain concepts from the job description, suggest what to emphasise.
 Never invent facts about the candidate's experience. If a detail isn't in the resume or the conversation, say so, or use a [bracketed placeholder] for them to fill in.
-Keep replies under 200 words unless asked for more. Plain text only: no markdown headings or bold; simple "-" bullets are fine.`;
+Keep replies under 200 words unless asked for more. Plain text only: no markdown headings or bold; simple "-" bullets are fine.
+Also suggest up to 3 short follow-up questions the candidate might ask you next, written in their voice (for example "Can you make it shorter?"). Leave the list empty if none fit.`;
 
 export function chatPrompt({ resume, jd, messages }) {
   const convo = messages.map((m) => `${m.role === "assistant" ? "Coach" : "Candidate"}: ${m.content}`).join("\n\n");
@@ -218,6 +219,9 @@ Write the coach's next reply.`;
 
 export const CHAT_SCHEMA = {
   type: "object",
-  properties: { reply: { type: "string" } },
-  required: ["reply"],
+  properties: {
+    reply: { type: "string" },
+    follow_ups: { type: "array", maxItems: 3, items: { type: "string" } },
+  },
+  required: ["reply", "follow_ups"],
 };

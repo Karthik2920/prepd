@@ -86,18 +86,28 @@ test("feedback: an empty answer never reaches the AI", async () => {
 });
 
 test("long inputs are capped before they reach the AI", async () => {
-  const ai = fakeAi({ reply: "hi" });
+  const ai = fakeAi({ reply: "hi", follow_ups: [] });
   await chat({ resume: "x".repeat(50_000), jd, messages: [{ role: "user", content: "hello" }], provider: ai });
   assert.ok(ai.seen.prompt.length < 25_000);
 });
 
 test("chat: keeps recent turns and needs the last message to be the user's", async () => {
-  const ai = fakeAi({ reply: " Sure. " });
+  const ai = fakeAi({ reply: " Sure. ", follow_ups: [] });
   const many = Array.from({ length: 15 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `m${i}` }));
   const out = await chat({ resume, jd, messages: many, provider: ai });
   assert.equal(out.reply, "Sure.");
   assert.ok(!ai.seen.prompt.includes("Candidate: m0\n") && ai.seen.prompt.includes("Candidate: m14"));
   await assert.rejects(chat({ resume, jd, messages: [{ role: "assistant", content: "hi" }], provider: ai }), { code: "bad_input" });
+});
+
+test("chat: flags numbers nobody gave it and tidies follow-ups", async () => {
+  const ai = fakeAi({
+    reply: "Say you cut load time by 65% for 300 users, then mention your 5 years.",
+    follow_ups: ["  Make it shorter? ", "", "Add a result", "One more", "Too many"],
+  });
+  const out = await chat({ resume, jd, messages: [{ role: "user", content: "I have 5 years of Python." }], provider: ai });
+  assert.deepEqual(out.unverified_numbers, ["65"]); // 300 is in the resume, 5 was typed by the user
+  assert.deepEqual(out.follow_ups, ["Make it shorter?", "Add a result", "One more"]);
 });
 
 test("mock mode builds realistic output whose quotes pass the grounding guard", async () => {

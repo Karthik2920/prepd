@@ -240,6 +240,35 @@ function runSmokeTest(win) {
       console.log("SMOKE copy:", await js(`document.querySelector("#iv-copy-status").textContent`), "|", String(await clipboard.readText()).split("\n")[0]);
       clipboard.writeText(saved);
 
+      // Coach chat: starters, a starter click, a typed message (Enter), a follow-up chip, New chat.
+      nativeTheme.themeSource = "light";
+      await js(`document.querySelector("[data-go=chat]").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#page-chat").hidden && document.querySelectorAll(".starter").length === 4`));
+      console.log("SMOKE chat starters:", await js(`[...document.querySelectorAll(".starter")].map(b => b.textContent).join(" | ")`));
+      await shot("12-chat-start-light");
+      await js(`document.querySelector(".starter").click(); 1`);
+      await waitFor(() => js(`document.querySelectorAll(".msg.coach").length === 1`));
+      await js(`{ const a = document.querySelector("#chat-input"); a.value = "Can you make that\\nshorter?"; a.dispatchEvent(new Event("input"));
+        a.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); } 1`);
+      await waitFor(() => js(`document.querySelectorAll(".msg.coach").length === 2`));
+      await js(`document.querySelector(".follow button").click(); 1`);
+      await waitFor(() => js(`document.querySelectorAll(".msg.coach").length === 3`));
+      console.log("SMOKE chat:", await js(`document.querySelectorAll(".msg.user").length + " sent, " + document.querySelectorAll(".msg.coach").length + " replies, follow-up rows: " + document.querySelectorAll(".follow").length + " | " + document.querySelector(".msg.coach .text").textContent.slice(0, 80)`));
+      await shot("13-chat-convo-light");
+      nativeTheme.themeSource = "dark";
+      await shot("13-chat-convo-dark");
+      if (SMOKE_VOICE) {
+        await js(`document.querySelector("#chat-speak").click(); 1`);
+        await waitFor(() => js(`!document.querySelector("#chat-recorder").hidden`));
+        await new Promise((r) => setTimeout(r, 8500));
+        await js(`document.querySelector("#chat-stop").click(); 1`);
+        await waitFor(() => js(`document.querySelector("#chat-recorder").hidden`), 60_000);
+        console.log("SMOKE chat voice:", await js(`document.querySelector("#chat-status").textContent + " || " + document.querySelector("#chat-input").value`));
+      }
+      await js(`document.querySelector("#chat-new").click(); 1`);
+      console.log("SMOKE new chat:", await js(`document.querySelectorAll(".msg").length + " messages, starters shown: " + !document.querySelector("#chat-starters").hidden`));
+      nativeTheme.themeSource = "light";
+
       // Optional: PREPD_SMOKE_URL=<job link> also tries the Job page's link flow (and Prepd's browser for LinkedIn).
       if (process.env.PREPD_SMOKE_URL) {
         nativeTheme.themeSource = "light";

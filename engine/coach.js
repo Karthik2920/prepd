@@ -141,7 +141,14 @@ export async function chat({ resume, jd, messages, provider, model }) {
     provider, model, system: P.CHAT_SYSTEM, prompt: P.chatPrompt({ resume, jd, messages: history }), schema: P.CHAT_SCHEMA,
     mock: () => M.mockReply(history),
   });
-  return { reply: out.reply.trim() };
+  const reply = out.reply.trim();
+  const said = history.filter((m) => m.role === "user").map((m) => m.content).join("\n");
+  return {
+    reply,
+    follow_ups: tidy(out.follow_ups, 3).map((f) => f.slice(0, 120)),
+    // Numbers the coach used that aren't in the resume, the job or anything the user typed.
+    unverified_numbers: unverifiedNumbers(reply, resume, jd, said),
+  };
 }
 
 function notUsable(problem) {

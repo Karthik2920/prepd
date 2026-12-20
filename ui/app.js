@@ -91,10 +91,11 @@ function countUp(node) {
 }
 
 // ---------- pages ----------
-const ORDER = ["resume", "job", "fit", "interview"];
+const ORDER = ["resume", "job", "fit", "interview", "chat"];
 
 function go(page, after) {
   const from = state.page;
+  if (page !== from) cancelRecording(); // the microphone never keeps running on a page you left
   const swap = () => {
     state.page = page;
     for (const p of $$(".page")) p.hidden = p.id !== `page-${page}`;
@@ -131,6 +132,7 @@ async function loadProviders() {
   if (real) $("#provider").value = real.id;
   $("#model-dot").classList.toggle("ready", ready.length > 0);
   update();
+  chatInputChanged();
 }
 
 // ---------- page 1: resume ----------
@@ -489,18 +491,26 @@ function applyHints() {
   $("#iv-hints-toggle").setAttribute("aria-expanded", String(!iv.hideHints));
 }
 
-// ---------- voice answers ----------
+// ---------- voice answers (shared by the interview and the chat) ----------
 // Record from the microphone at 16 kHz (what Whisper wants), draw a live waveform, then
 // send the samples to the main process, which turns them into text on this computer.
-const rec = { stream: null, ctx: null, proc: null, analyser: null, chunks: [], started: 0, timer: 0, raf: 0, levels: [], voice: "" };
+const rec = { stream: null, ctx: null, proc: null, analyser: null, chunks: [], started: 0, timer: 0, raf: 0, levels: [], voice: "", ui: null };
 const MAX_REC_SECONDS = 5 * 60;
+// Each place you can speak: its buttons, recorder strip, text box and status line.
+const VOICE_UI = {
+  iv: { speak: "#iv-speak", box: "#iv-recorder", time: "#iv-rec-time", wave: "#iv-wave", note: "#iv-rec-note", stop: "#iv-stop", area: "#iv-answer", status: "#iv-status",
+    done: (n) => `Added ${n} words from your voice. Edit anything you like before getting feedback.`, after: () => updateWords() },
+  chat: { speak: "#chat-speak", box: "#chat-recorder", time: "#chat-rec-time", wave: "#chat-wave", note: "#chat-rec-note", stop: "#chat-stop", area: "#chat-input", status: "#chat-status",
+    done: () => "Check the text, then press Send.", after: () => chatInputChanged() },
+};
 
-async function startRecording() {
+async function startRecording(where) {
   if (rec.stream || state.busy) return;
-  setStatus("#iv-status", "");
+  const ui = VOICE_UI[where];
+  setStatus(ui.status, "");
   const access = await call("micAccess").catch(() => ({ granted: false }));
   if (!access.granted) {
-    return setStatus("#iv-status", access.settings
+    return setStatus(ui.status, access.settings
       ? "Prepd isn't allowed to use the microphone. Turn it on in System Settings → Privacy & Security → Microphone."
       : "Microphone access wasn't allowed.", true);
   }
@@ -509,8 +519,9 @@ async function startRecording() {
     rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch {
     rec.stream = null;
-    return setStatus("#iv-status", "Couldn't start the microphone. Check that one is connected.", true);
+    return setStatus(ui.status, "Couldn't start the microphone. Check that one is connected.", true);
   }
+  rec.ui = ui;
   rec.ctx = new AudioContext({ sampleRate: 16000 });
   const source = rec.ctx.createMediaStreamSource(rec.stream);
   rec.analyser = rec.ctx.createAnalyser();
@@ -524,24 +535,24 @@ async function startRecording() {
   rec.started = performance.now();
   rec.levels = [];
 
-  const box = $("#iv-recorder");
+  const box = $(ui.box);
   box.classList.remove("busy");
   box.hidden = false;
-  $("#iv-rec-note").textContent = "Listening… press Stop when you're done";
-  $("#iv-speak").disabled = true;
-  $("#iv-stop").disabled = false;
-  $("#iv-stop").focus();
+  $(ui.time).textContent = "0:00";
+  $(ui.note).textContent = "Listening… press Stop when you're done";
+  $(ui.speak).disabled = true;
+  $(ui.stop).disabled = false;
+  $(ui.stop).focus();
   rec.timer = setInterval(() => {
     const secs = Math.floor((performance.now() - rec.started) / 1000);
-    $("#iv-rec-time").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+    $(ui.time).textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
     if (secs >= MAX_REC_SECONDS) stopRecording();
   }, 250);
-  drawWave();
+  drawWave($(ui.wave));
 }
 
 // A rolling bar waveform, like Voice Memos: one bar per ~50 ms of sound.
-function drawWave() {
-  const canvas = $("#iv-wave");
+function drawWave(canvas) {
   const g = canvas.getContext("2d");
   const data = new Uint8Array(rec.analyser.fftSize);
   const color = getComputedStyle(document.documentElement).getPropertyValue("--fill").trim() || "#5856d6";
@@ -586,13 +597,15 @@ function releaseMic() {
 
 function cancelRecording() {
   if (!rec.stream) return;
+  const ui = rec.ui;
   releaseMic();
-  $("#iv-recorder").hidden = true;
-  $("#iv-speak").disabled = false;
+  $(ui.box).hidden = true;
+  $(ui.speak).disabled = false;
 }
 
 async function stopRecording() {
   if (!rec.stream) return;
+  const ui = rec.ui;
   const chunks = rec.chunks;
   releaseMic();
   const audio = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
@@ -605,39 +618,39 @@ async function stopRecording() {
   for (const v of audio) { const a = Math.abs(v); if (a > peak) peak = a; energy += v * v; }
   const rms = Math.sqrt(energy / Math.max(1, audio.length));
   if (peak < 0.02 || rms < 0.002) {
-    $("#iv-recorder").hidden = true;
-    $("#iv-speak").disabled = false;
-    return setStatus("#iv-status", "Prepd couldn't hear you. Check that your microphone is on and not muted, then try again.", true);
+    $(ui.box).hidden = true;
+    $(ui.speak).disabled = false;
+    return setStatus(ui.status, "Prepd couldn't hear you. Check that your microphone is on and not muted, then try again.", true);
   }
 
-  const box = $("#iv-recorder");
+  const box = $(ui.box);
   box.classList.add("busy");
-  $("#iv-stop").disabled = true;
-  $("#iv-rec-note").textContent = rec.voice === "downloading" ? "Getting voice ready (one-time download)…" : "Turning your words into text…";
+  $(ui.stop).disabled = true;
+  $(ui.note).textContent = rec.voice === "downloading" ? "Getting voice ready (one-time download)…" : "Turning your words into text…";
   try {
     const { text } = await call("transcribe", { audio });
-    const area = $("#iv-answer");
+    const area = $(ui.area);
     area.value = area.value.trim() ? `${area.value.trim()} ${text}` : text;
-    const added = text.split(/\s+/).filter(Boolean).length;
-    setStatus("#iv-status", `Added ${added} words from your voice. Edit anything you like before getting feedback.`);
+    setStatus(ui.status, ui.done(text.split(/\s+/).filter(Boolean).length));
     area.focus();
     area.setSelectionRange(area.value.length, area.value.length);
   } catch (err) {
-    setStatus("#iv-status", err.message, true);
+    setStatus(ui.status, err.message, true);
   } finally {
     box.hidden = true;
-    $("#iv-speak").disabled = false;
-    updateWords();
+    $(ui.speak).disabled = false;
+    ui.after();
   }
 }
 
 // Progress of the one-time speech model download, shown in the recorder.
 function onVoice(info) {
   rec.voice = info.state;
-  const box = $("#iv-recorder");
+  if (!rec.ui) return;
+  const box = $(rec.ui.box);
   if (box.hidden) return;
   if (info.state === "downloading") {
-    $("#iv-rec-note").textContent = box.classList.contains("busy")
+    $(rec.ui.note).textContent = box.classList.contains("busy")
       ? `Getting voice ready: ${info.progress}% (one-time download)`
       : `Listening… (getting voice ready: ${info.progress}%)`;
   }
@@ -731,6 +744,192 @@ function openInterview() {
     placeThumbs();
     focusHeading("#page-interview");
   });
+}
+
+// ---------- page 5: coach chat ----------
+// The conversation lives only in memory: it's gone when Prepd closes.
+const chat = { messages: [], busy: false };
+const shorten = (s, n = 64) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")}…` : s);
+
+// Starter questions: from your fit gaps and interview first, then general ones.
+function chatStarters() {
+  const hasResume = Boolean($("#resume").value.trim());
+  const hasJob = Boolean($("#jd").value.trim());
+  const list = [];
+  if (state.fit) {
+    const weight = (r) => (r.importance === "must_have" ? 0 : 2) + (r.status === "missing" ? 0 : 1);
+    for (const r of state.fit.requirements.filter((x) => x.status !== "met").sort((a, b) => weight(a) - weight(b)).slice(0, 2)) {
+      list.push(["From your fit", r.status === "missing"
+        ? `How do I handle “${shorten(r.requirement)}” when it isn't on my resume?`
+        : `How can I show more “${shorten(r.requirement)}”?`]);
+    }
+  }
+  const answered = iv.questions.map((q, n) => ({ q, fb: iv.feedback[n] })).filter((x) => x.fb).sort((a, b) => a.fb.average - b.fb.average)[0];
+  if (answered) list.push(["From your interview", `Help me improve my answer to: “${shorten(answered.q.question, 90)}”`]);
+  const general = hasResume && hasJob
+    ? ["Help me write my “Tell me about yourself” for this role.", "What will they most likely ask me?", "What should I ask the interviewer at the end?", "Explain the hardest part of this job in simple words."]
+    : ["How do I answer “Tell me about yourself”?", "What is the STAR method, with an example?", "How do I explain a gap in my resume?", "What should I ask the interviewer at the end?"];
+  for (const g of general) if (list.length < 4) list.push(["Get started", g]);
+  return list;
+}
+
+function renderStarters() {
+  $("#chat-starters").replaceChildren(...chatStarters().map(([tag, text], n) => {
+    const b = el("button", "starter cascade");
+    b.type = "button";
+    b.style.setProperty("--i", String(n));
+    b.append(el("small", "", tag), document.createTextNode(text));
+    b.addEventListener("click", () => sendChat(text));
+    return b;
+  }));
+  play($("#chat-starters"));
+}
+
+function renderChatContext() {
+  const hasResume = Boolean($("#resume").value.trim());
+  const hasJob = Boolean($("#jd").value.trim());
+  $("#chat-sub").textContent = hasResume && hasJob ? "It knows your resume and the job." : "Add your resume and the job for advice about you.";
+  $("#chat-context").textContent = hasResume && hasJob ? "Using your resume and the job"
+    : hasResume ? "Using your resume (no job added)" : hasJob ? "Using the job (no resume added)" : "General advice: no resume or job added";
+}
+
+function openChat() {
+  go("chat", () => {
+    renderChatContext();
+    if (!chat.messages.length) renderStarters();
+    $("#chat-input").focus({ preventScroll: true });
+  });
+}
+
+function scrollChat() {
+  const log = $("#chat-log");
+  log.scrollTo({ top: log.scrollHeight, behavior: calm() ? "auto" : "smooth" });
+}
+
+// The coach's words fade in one after another. Built from text nodes: no HTML from the AI.
+function coachText(text) {
+  const box = el("p", "text");
+  let i = 0;
+  for (const part of withPlaceholders(text)) {
+    if (part.nodeType !== Node.TEXT_NODE) {
+      part.classList.add("w");
+      part.style.setProperty("--i", String(Math.min(i++, 160)));
+      box.append(part);
+      continue;
+    }
+    for (const bit of part.textContent.split(/(\s+)/)) {
+      if (!bit) continue;
+      if (/^\s+$/.test(bit)) { box.append(document.createTextNode(bit)); continue; }
+      const w = el("span", "w", bit);
+      w.style.setProperty("--i", String(Math.min(i++, 160)));
+      box.append(w);
+    }
+  }
+  return box;
+}
+
+function renderUserMessage(text) {
+  $("#chat-log").append(el("div", "msg user", text));
+}
+
+function renderCoachMessage(m) {
+  const bubble = el("div", "msg coach");
+  bubble.append(coachText(m.content));
+  if (m.unverified.length) {
+    const n = m.unverified.length;
+    bubble.append(el("p", "warn", `Check ${n === 1 ? "this number" : "these numbers"}: ${m.unverified.join(", ")}. ${n === 1 ? "It isn't" : "They aren't"} in your resume, the job or what you typed, so only use ${n === 1 ? "it" : "them"} if ${n === 1 ? "it's" : "they're"} true.`));
+  }
+  const tools = el("div", "msg-tools");
+  const copy = el("button", "link small-link", "Copy");
+  copy.type = "button";
+  copy.addEventListener("click", async () => {
+    try { await call("copyText", { text: m.content }); copy.textContent = "Copied"; } catch { copy.textContent = "Couldn't copy"; }
+    setTimeout(() => { copy.textContent = "Copy"; }, 1600);
+  });
+  tools.append(copy);
+  bubble.append(tools);
+  $("#chat-log").append(bubble);
+  if (m.follow_ups.length) {
+    const row = el("div", "follow");
+    m.follow_ups.forEach((f, n) => {
+      const b = el("button", "cascade", f);
+      b.type = "button";
+      b.style.setProperty("--i", String(n));
+      b.addEventListener("click", () => sendChat(f));
+      row.append(b);
+    });
+    $("#chat-log").append(row);
+  }
+}
+
+async function sendChat(text) {
+  text = String(text || "").trim();
+  if (!text || chat.busy) return;
+  if (rec.stream) { await stopRecording(); text = $("#chat-input").value.trim() || text; }
+  chat.busy = true;
+  setStatus("#chat-status", "");
+  $("#chat-starters").hidden = true;
+  for (const f of $$("#chat-log .follow")) f.remove(); // old suggestions no longer apply
+  $("#page-chat").classList.add("chatting");
+  $("#chat-new").hidden = false;
+  chat.messages.push({ role: "user", content: text });
+  renderUserMessage(text);
+  const userBubble = $("#chat-log").lastElementChild;
+  $("#chat-input").value = "";
+  chatInputChanged();
+
+  const provider = $("#provider").value;
+  const label = $("#provider").selectedOptions[0]?.textContent || "The AI";
+  const typing = el("div", "typing");
+  const dots = el("span", "dots");
+  dots.append(el("i"), el("i"), el("i"));
+  typing.append(dots, el("span", "", provider === "mock" ? "Writing a reply…" : `${label} is thinking…`));
+  typing.setAttribute("aria-label", "Coach is typing");
+  $("#chat-log").append(typing);
+  scrollChat();
+  try {
+    const out = await call("chat", {
+      resume: $("#resume").value, jd: $("#jd").value, provider,
+      messages: chat.messages.map(({ role, content }) => ({ role, content })),
+    });
+    const m = { role: "assistant", content: out.reply, follow_ups: out.follow_ups, unverified: out.unverified_numbers };
+    chat.messages.push(m);
+    typing.remove();
+    renderCoachMessage(m);
+  } catch (err) {
+    // Nothing was answered: take the message back out and put it in the box to try again.
+    typing.remove();
+    userBubble.remove();
+    chat.messages.pop();
+    $("#chat-input").value = text;
+    if (!chat.messages.length) { $("#page-chat").classList.remove("chatting"); $("#chat-starters").hidden = false; $("#chat-new").hidden = true; }
+    setStatus("#chat-status", `${err.message} Your message is back in the box.`, true);
+  } finally {
+    chat.busy = false;
+    chatInputChanged();
+    scrollChat();
+    $("#chat-input").focus({ preventScroll: true });
+  }
+}
+
+// Grow the box with the text (up to about six lines) and enable Send when there's something to send.
+function chatInputChanged() {
+  const area = $("#chat-input");
+  area.style.height = "auto";
+  area.style.height = `${Math.min(area.scrollHeight, 168)}px`;
+  $("#chat-send").disabled = chat.busy || !area.value.trim() || !$("#provider").value;
+}
+
+function newChat() {
+  cancelRecording();
+  chat.messages = [];
+  for (const n of $$("#chat-log > :not(#chat-starters)")) n.remove();
+  $("#chat-starters").hidden = false;
+  $("#page-chat").classList.remove("chatting");
+  $("#chat-new").hidden = true;
+  setStatus("#chat-status", "");
+  renderStarters();
+  $("#chat-input").focus();
 }
 
 // ---------- shared ----------
@@ -977,7 +1176,8 @@ function chevron() {
 
 // ---------- wire up ----------
 document.documentElement.dataset.platform = window.prepd.platform;
-for (const b of $$("[data-go]")) b.addEventListener("click", () => (b.dataset.go === "interview" ? openInterview() : go(b.dataset.go)));
+const OPEN = { interview: () => openInterview(), chat: () => openChat() };
+for (const b of $$("[data-go]")) b.addEventListener("click", () => (OPEN[b.dataset.go] || (() => go(b.dataset.go)))());
 for (const b of $$("[data-resume]")) b.addEventListener("click", () => choose("data-resume", b.dataset.resume, resumeViews));
 for (const b of $$("[data-job]")) b.addEventListener("click", () => choose("data-job", b.dataset.job, jobViews));
 for (const b of $$("[data-tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -997,7 +1197,7 @@ $("#review").addEventListener("click", () => { choose("data-resume", "paste", re
 
 $("#resume").addEventListener("input", update);
 $("#jd").addEventListener("input", () => { $("#job-source").hidden = true; update(); });
-$("#provider").addEventListener("change", update);
+$("#provider").addEventListener("change", () => { update(); chatInputChanged(); });
 $("#link-form").addEventListener("submit", (e) => { $("#browser-card").classList.remove("done"); fetchJob(e); });
 $("#browser-open").addEventListener("click", () => openBrowser());
 $("#browser-use").addEventListener("click", useJob);
@@ -1014,7 +1214,7 @@ $("#iv-start").addEventListener("click", startInterview);
 $("#iv-answer").addEventListener("input", updateWords);
 $("#iv-answer").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !$("#iv-right").disabled) { e.preventDefault(); ivRight(); } });
 $("#iv-left").addEventListener("click", () => { cancelRecording(); ivLeft(); });
-$("#iv-speak").addEventListener("click", startRecording);
+$("#iv-speak").addEventListener("click", () => startRecording("iv"));
 $("#iv-stop").addEventListener("click", stopRecording);
 $("#iv-recorder").addEventListener("keydown", (e) => { if (e.key === "Escape") { cancelRecording(); setStatus("#iv-status", "Recording discarded."); } });
 $("#iv-hints-toggle").addEventListener("click", () => { iv.hideHints = !iv.hideHints; applyHints(); if (!iv.hideHints) play($("#iv-hints-body")); });
@@ -1023,6 +1223,17 @@ $("#iv-right").addEventListener("click", ivRight);
 $("#iv-again").addEventListener("click", () => ivShow("setup", "back", () => { iv.questions = []; renderSetupNotes(); }));
 $("#iv-copy").addEventListener("click", copyReport);
 $("#to-interview").addEventListener("click", openInterview);
+// Coach chat
+$("#chat-form").addEventListener("submit", (e) => { e.preventDefault(); sendChat($("#chat-input").value); });
+$("#chat-input").addEventListener("input", chatInputChanged);
+$("#chat-input").addEventListener("keydown", (e) => {
+  // Enter sends, Shift+Enter makes a new line. Not while an input method is still composing a word.
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!$("#chat-send").disabled) sendChat($("#chat-input").value); }
+});
+$("#chat-speak").addEventListener("click", () => startRecording("chat"));
+$("#chat-stop").addEventListener("click", stopRecording);
+$("#chat-recorder").addEventListener("keydown", (e) => { if (e.key === "Escape") { cancelRecording(); setStatus("#chat-status", "Recording discarded."); } });
+$("#chat-new").addEventListener("click", newChat);
 renderSetupNotes();
 
 window.addEventListener("resize", placeThumbs);

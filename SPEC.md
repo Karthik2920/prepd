@@ -73,7 +73,7 @@ The app detects which CLIs are installed and signed in, and shows a setup guide 
 5. ✅ Electron shell: window, safe bridge (IPC), engine wired in
 6. ✅ UI: Resume, Job and Fit pages: file upload (PDF, Word), job links, tabs, animations
 7. ✅ UI: Mock Interview, one question per page: setup, STAR cue hints (show/hide), voice answers (on-device Whisper), scored feedback, highlighted placeholders, summary, copy report
-8. UI: Chat
+8. ✅ UI: Chat
 9. Built-in fallback server (Vercel) with rate limits
 10. Packaging: installers, icons, signing, auto-update, GitHub Releases, README
 
