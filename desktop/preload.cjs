@@ -1,15 +1,23 @@
 // The bridge between the window and the main process. It runs before the page loads and
-// puts exactly one object on the page: window.rehearse, with a fixed list of functions.
+// puts exactly one object on the page: window.prepd, with a fixed list of functions.
 // The page can't send any other message. (Sandboxed preloads must be CommonJS, hence .cjs.)
 const { contextBridge, ipcRenderer } = require("electron");
 
 // Each call resolves to { ok: true, data } or { ok: false, error: { code, message } }.
 // A plain object crosses the bridge reliably; a thrown Error would lose its `code`.
-const call = (name) => (input) => ipcRenderer.invoke(`rehearse:${name}`, input);
+const call = (name) => (input) => ipcRenderer.invoke(`prepd:${name}`, input);
 
-contextBridge.exposeInMainWorld("rehearse", {
+contextBridge.exposeInMainWorld("prepd", {
+  platform: process.platform, // lets the page leave room for the Mac window buttons
   detectProviders: call("detectProviders"),
   sample: call("sample"),
+  readResumeFile: call("readResumeFile"),
+  fetchJob: call("fetchJob"),
+  openJobPage: call("openJobPage"),
+  captureJobPage: call("captureJobPage"),
+  closeJobPage: call("closeJobPage"),
+  // Updates from Prepd's browser window. Only the plain info object is passed on, never the raw event.
+  onJobPage: (callback) => ipcRenderer.on("prepd:job-page", (_event, info) => callback(info)),
   analyzeFit: call("analyzeFit"),
   generateQuestions: call("generateQuestions"),
   getFeedback: call("getFeedback"),

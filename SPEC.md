@@ -1,4 +1,6 @@
-# Rehearse: product spec
+# Prepd: product spec
+
+*Formerly "Rehearse". Name chosen 2026-12-19; trademark and domain check pending.*
 
 Prepare for a specific job with your own resume, using the AI account you already have.
 
@@ -45,7 +47,7 @@ Note: the Web Speech API does not work inside Electron, so speech-to-text uses o
 | Claude | Runs the user's installed Claude Code (`claude -p`) with their own login |
 | ChatGPT | Runs the user's installed Codex (`codex exec`) with their own login |
 | Gemini | Runs the user's installed Gemini CLI with their own login |
-| Built-in | A free Gemini model through a small Rehearse server, with a daily limit; always works |
+| Built-in | A free Gemini model through a small Prepd server, with a daily limit; always works |
 
 The app detects which CLIs are installed and signed in, and shows a setup guide for the rest.
 
@@ -69,7 +71,7 @@ The app detects which CLIs are installed and signed in, and shows a setup guide 
 3. ✅ Provider adapter: one `ask({ system, prompt, schema })` for Claude, Codex, Gemini, built-in and a mock; CLI detection
 4. ✅ Engine: questions, feedback, fit analysis and chat, using prompts + adapter + guard (tested with the mock)
 5. ✅ Electron shell: window, safe bridge (IPC), engine wired in
-6. UI: Workspace + Fit Analysis
+6. UI: Resume, Job and Fit pages: file upload (PDF, Word), job links, tabs, animations
 7. UI: Mock Interview
 8. UI: Chat
 9. Built-in fallback server (Vercel) with rate limits

@@ -183,7 +183,7 @@ export const FIT_SCHEMA = {
 // ---------- Step D: coach chat ----------
 // The resume and job description are fenced as data. The user's own chat messages are NOT
 // fenced: they are the user's requests, which is the point of a chat.
-export const CHAT_SYSTEM = `You are Rehearse, a friendly, direct interview coach.
+export const CHAT_SYSTEM = `You are Prepd, a friendly, direct interview coach.
 ${DATA_RULE}
 You know the candidate's resume and the job description they are preparing for. Help them prepare: practice answers, explain concepts from the job description, suggest what to emphasise.
 Never invent facts about the candidate's experience. If a detail isn't in the resume or the conversation, say so, or use a [bracketed placeholder] for them to fill in.
