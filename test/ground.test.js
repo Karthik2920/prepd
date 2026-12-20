@@ -42,3 +42,13 @@ test("unverifiedNumbers flags only numbers not in the sources", () => {
 test("numbers from the candidate's own answer count as known", () => {
   assert.deepEqual(unverifiedNumbers("We shipped in 6 weeks.", resume, "it took about 6 weeks"), []);
 });
+
+test("version names and product names are not amounts", () => {
+  assert.deepEqual(numbersIn("Moved /v1 to /v2 on S3 with OAuth2, saving $50k and 10x faster."), ["50", "10"]);
+});
+
+test("HTTP status codes are skipped only in answers about an API", () => {
+  const api = "POST /v1/items returns 201, a conflict returns 409, and it cut latency by 37%.";
+  assert.deepEqual(unverifiedNumbers(api, resume), ["37"]);
+  assert.deepEqual(unverifiedNumbers("I resolved 404 tickets in my first month.", resume), ["404"]);
+});

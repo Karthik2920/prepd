@@ -1,0 +1,143 @@
+// The four features. Each one: clean the input, ask the AI, verify the answer against
+// the user's own text, and compute anything that must be trustworthy in plain code.
+import { ask } from "./ai.js";
+import { AiError } from "./errors.js";
+import { groundedOnly, isGrounded, placeholdersIn, unverifiedNumbers } from "./ground.js";
+import * as P from "./prompts.js";
+import * as M from "./mock-data.js";
+
+export const LIMITS = { resume: 12_000, jd: 8_000, question: 1_000, answer: 4_000, message: 2_000, turns: 10 };
+const TYPES = ["mixed", "behavioral", "technical"];
+const COUNTS = [3, 5, 8];
+
+// Trim and cap a text input. The screens show the limits; this is the backstop.
+function clean(value, max, label, required = true) {
+  const s = String(value ?? "").trim();
+  if (required && !s) throw new AiError("bad_input", `Please add ${label}.`);
+  return s.slice(0, max);
+}
+const tidy = (list, max) => list.map((s) => s.trim()).filter(Boolean).slice(0, max);
+
+// ---------- Fit Analysis ----------
+const IMPORTANCE_WEIGHT = { must_have: 2, nice_to_have: 1 };
+const STATUS_CREDIT = { met: 1, partial: 0.5, missing: 0 };
+
+// 0-100, computed by code from the labelled requirements. Must-haves count double.
+export function matchScore(requirements) {
+  let total = 0;
+  let earned = 0;
+  for (const r of requirements) {
+    const w = IMPORTANCE_WEIGHT[r.importance];
+    total += w;
+    earned += w * STATUS_CREDIT[r.status];
+  }
+  return total ? Math.round((100 * earned) / total) : null;
+}
+
+export async function analyzeFit({ resume, jd, provider, model }) {
+  resume = clean(resume, LIMITS.resume, "your resume");
+  jd = clean(jd, LIMITS.jd, "the job description");
+  const out = await ask({
+    provider, model, system: P.FIT_SYSTEM, prompt: P.fitPrompt({ resume, jd }), schema: P.FIT_SCHEMA,
+    mock: () => M.mockFit({ resume, jd }),
+  });
+  if (!out.input_ok) return notUsable(out.input_problem);
+
+  // Keep only requirements really in the JD. A "met" with no real proof becomes "partial".
+  const requirements = out.requirements
+    .filter((r) => isGrounded(r.requirement, jd))
+    .map((r) => {
+      const evidence = groundedOnly(r.evidence, resume).slice(0, 2);
+      const status = r.status === "met" && !evidence.length ? "partial" : r.status;
+      return { requirement: r.requirement.trim(), importance: r.importance, status, evidence, advice: r.advice.trim(), downgraded: status !== r.status };
+    });
+  // A talking point with no real resume line behind it is dropped.
+  const talking_points = out.talking_points
+    .map((t) => ({ point: t.point.trim(), why: t.why.trim(), evidence: groundedOnly(t.evidence, resume).slice(0, 2) }))
+    .filter((t) => t.evidence.length);
+
+  const count = (s) => requirements.filter((r) => r.status === s).length;
+  return {
+    input_ok: true,
+    input_problem: "",
+    summary: out.summary.trim(),
+    match_score: matchScore(requirements),
+    counts: { met: count("met"), partial: count("partial"), missing: count("missing") },
+    requirements,
+    talking_points,
+    removed: out.requirements.length - requirements.length, // requirements the AI didn't quote correctly
+  };
+}
+
+// ---------- Mock Interview: questions ----------
+export async function generateQuestions({ resume, jd, type = "mixed", count = 5, provider, model }) {
+  resume = clean(resume, LIMITS.resume, "your resume");
+  jd = clean(jd, LIMITS.jd, "the job description");
+  if (!TYPES.includes(type)) type = "mixed";
+  count = COUNTS.includes(Number(count)) ? Number(count) : 5;
+
+  const out = await ask({
+    provider, model, system: P.QUESTIONS_SYSTEM, prompt: P.questionsPrompt({ resume, jd, type, count }), schema: P.QUESTIONS_SCHEMA,
+    mock: () => M.mockQuestions({ resume, jd, type, count }),
+  });
+  if (!out.input_ok) return { ...notUsable(out.input_problem), role_title: "", questions: [] };
+
+  const questions = out.questions.slice(0, count).map((q, i) => ({
+    id: i + 1,
+    question: q.question.trim(),
+    kind: q.kind,
+    testing: q.testing.trim(),
+    jd_link: isGrounded(q.jd_link, jd) ? q.jd_link.trim() : "",
+    evidence: groundedOnly(q.evidence, resume).slice(0, 3),
+  }));
+  if (!questions.length) throw new AiError("bad_output", "The AI didn't write any questions. Please try again.");
+  return { input_ok: true, input_problem: "", role_title: out.role_title.trim(), questions };
+}
+
+// ---------- Mock Interview: feedback ----------
+export async function getFeedback({ resume, jd, question, answer, provider, model }) {
+  resume = clean(resume, LIMITS.resume, "your resume");
+  jd = clean(jd, LIMITS.jd, "the job description");
+  question = clean(question, LIMITS.question, "a question");
+  answer = clean(answer, LIMITS.answer, "your answer"); // empty answers never reach the AI
+
+  const out = await ask({
+    provider, model, system: P.FEEDBACK_SYSTEM, prompt: P.feedbackPrompt({ resume, jd, question, answer }), schema: P.FEEDBACK_SCHEMA,
+    mock: () => M.mockFeedback({ resume, answer }),
+  });
+  // Scores are already checked to be whole numbers from 1 to 5 by validate() in ai.js.
+  const s = out.scores;
+  const improved = out.improved_answer.trim();
+  return {
+    scores: s,
+    average: Math.round(((s.relevance + s.structure + s.specificity + s.role_fit) / 4) * 10) / 10,
+    verdict: out.verdict.trim(),
+    strengths: tidy(out.strengths, 3),
+    gaps: tidy(out.gaps, 3),
+    improved_answer: improved,
+    placeholders: placeholdersIn(improved),
+    used_evidence: groundedOnly(out.used_evidence, resume, answer),
+    unverified_numbers: unverifiedNumbers(improved, resume, answer, question), // shown as a warning
+  };
+}
+
+// ---------- Coach Chat ----------
+export async function chat({ resume, jd, messages, provider, model }) {
+  resume = clean(resume, LIMITS.resume, "", false);
+  jd = clean(jd, LIMITS.jd, "", false);
+  const history = (Array.isArray(messages) ? messages : [])
+    .slice(-LIMITS.turns)
+    .map((m) => ({ role: m && m.role === "assistant" ? "assistant" : "user", content: String((m && m.content) || "").trim().slice(0, LIMITS.message) }))
+    .filter((m) => m.content);
+  if (!history.length || history[history.length - 1].role !== "user") throw new AiError("bad_input", "Please type a message.");
+
+  const out = await ask({
+    provider, model, system: P.CHAT_SYSTEM, prompt: P.chatPrompt({ resume, jd, messages: history }), schema: P.CHAT_SCHEMA,
+    mock: () => M.mockReply(history),
+  });
+  return { reply: out.reply.trim() };
+}
+
+function notUsable(problem) {
+  return { input_ok: false, input_problem: (problem || "").trim() || "This doesn't look like a resume and a job description." };
+}

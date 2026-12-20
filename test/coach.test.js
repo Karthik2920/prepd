@@ -1,0 +1,108 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { analyzeFit, generateQuestions, getFeedback, chat, matchScore } from "../engine/coach.js";
+import { SAMPLE_RESUME as resume, SAMPLE_JD as jd } from "../engine/sample.js";
+import { isGrounded } from "../engine/ground.js";
+
+// A pretend AI that always returns `answer`, and remembers the prompt it was sent.
+const fakeAi = (answer) => ({ seen: null, async ask(args) { this.seen = args; return answer; } });
+
+test("match score is computed by code: must-haves count double, partial counts half", () => {
+  assert.equal(matchScore([
+    { importance: "must_have", status: "met" },      // 2 of 2
+    { importance: "must_have", status: "partial" },  // 1 of 2
+    { importance: "nice_to_have", status: "missing" }, // 0 of 1
+  ]), 60); // 3 of 5
+  assert.equal(matchScore([]), null);
+});
+
+test("fit: invented requirements are removed and 'met' without real proof becomes 'partial'", async () => {
+  const ai = fakeAi({
+    input_ok: true, input_problem: "", summary: "Good fit.",
+    requirements: [
+      { requirement: "Experience designing and building REST APIs", importance: "must_have", status: "met",
+        evidence: ["Wrote REST API endpoints in Flask"], advice: "a" },
+      { requirement: "Working knowledge of SQL and relational databases", importance: "must_have", status: "met",
+        evidence: ["Managed a 2TB Oracle cluster"], advice: "b" },          // invented proof
+      { requirement: "10 years of Rust", importance: "must_have", status: "missing", evidence: [], advice: "c" }, // not in JD
+    ],
+    talking_points: [
+      { point: "APIs", why: "REST", evidence: ["Wrote REST API endpoints in Flask"] },
+      { point: "Made up", why: "x", evidence: ["Led a team of 40"] },        // no real proof: dropped
+    ],
+  });
+  const out = await analyzeFit({ resume, jd, provider: ai });
+  assert.equal(out.requirements.length, 2);
+  assert.equal(out.removed, 1);
+  assert.equal(out.requirements[1].status, "partial");
+  assert.equal(out.requirements[1].downgraded, true);
+  assert.deepEqual(out.counts, { met: 1, partial: 1, missing: 0 });
+  assert.equal(out.match_score, 75);
+  assert.equal(out.talking_points.length, 1);
+});
+
+test("questions: invented evidence and JD links are removed, count is respected", async () => {
+  const q = (n) => ({ question: `Q${n}`, kind: "behavioral", testing: "t",
+    jd_link: n === 1 ? "Clear written and verbal communication" : "Must love ping-pong",
+    evidence: ["Ran weekly lab sessions for 25 students", "Won a Turing Award"] });
+  const ai = fakeAi({ input_ok: true, input_problem: "", role_title: "Software Engineer I", questions: [q(1), q(2), q(3), q(4)] });
+  const out = await generateQuestions({ resume, jd, count: 3, provider: ai });
+  assert.equal(out.questions.length, 3);
+  assert.equal(out.questions[0].jd_link, "Clear written and verbal communication");
+  assert.equal(out.questions[1].jd_link, "");
+  assert.deepEqual(out.questions[0].evidence, ["Ran weekly lab sessions for 25 students"]);
+});
+
+test("questions: input that isn't a resume is reported, not turned into questions", async () => {
+  const ai = fakeAi({ input_ok: false, input_problem: "That looks like a recipe.", role_title: "", questions: [] });
+  const out = await generateQuestions({ resume: "2 eggs, flour", jd, provider: ai });
+  assert.equal(out.input_ok, false);
+  assert.equal(out.input_problem, "That looks like a recipe.");
+});
+
+test("feedback: flags invented numbers, keeps placeholders, averages scores", async () => {
+  const ai = fakeAi({
+    scores: { relevance: 4, structure: 3, specificity: 2, role_fit: 3 }, verdict: "OK.",
+    strengths: ["Clear"], gaps: ["Vague"],
+    improved_answer: "I fixed a login bug affecting 300 users, which cut support tickets by 85%. [your result, e.g. time saved 20%]",
+    used_evidence: ["Fixed a login bug affecting 300 users", "Rebuilt the payments system"],
+  });
+  const out = await getFeedback({ resume, jd, question: "A bug you fixed?", answer: "I fixed a login bug.", provider: ai });
+  assert.equal(out.average, 3);
+  assert.deepEqual(out.unverified_numbers, ["85"]);      // 300 is in the resume; 20 is inside a placeholder
+  assert.deepEqual(out.placeholders, ["[your result, e.g. time saved 20%]"]);
+  assert.deepEqual(out.used_evidence, ["Fixed a login bug affecting 300 users"]);
+});
+
+test("feedback: an empty answer never reaches the AI", async () => {
+  const ai = fakeAi({});
+  await assert.rejects(getFeedback({ resume, jd, question: "Q?", answer: "   ", provider: ai }), { code: "bad_input" });
+  assert.equal(ai.seen, null);
+});
+
+test("long inputs are capped before they reach the AI", async () => {
+  const ai = fakeAi({ reply: "hi" });
+  await chat({ resume: "x".repeat(50_000), jd, messages: [{ role: "user", content: "hello" }], provider: ai });
+  assert.ok(ai.seen.prompt.length < 25_000);
+});
+
+test("chat: keeps recent turns and needs the last message to be the user's", async () => {
+  const ai = fakeAi({ reply: " Sure. " });
+  const many = Array.from({ length: 15 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `m${i}` }));
+  const out = await chat({ resume, jd, messages: many, provider: ai });
+  assert.equal(out.reply, "Sure.");
+  assert.ok(!ai.seen.prompt.includes("Candidate: m0\n") && ai.seen.prompt.includes("Candidate: m14"));
+  await assert.rejects(chat({ resume, jd, messages: [{ role: "assistant", content: "hi" }], provider: ai }), { code: "bad_input" });
+});
+
+test("mock mode builds realistic output whose quotes pass the grounding guard", async () => {
+  const fit = await analyzeFit({ resume, jd, provider: "mock" });
+  assert.equal(fit.removed, 0);
+  assert.ok(fit.match_score > 0 && fit.match_score <= 100);
+  const qs = await generateQuestions({ resume, jd, type: "mixed", count: 5, provider: "mock" });
+  assert.equal(qs.questions.length, 5);
+  for (const q of qs.questions) {
+    assert.ok(q.evidence.length && q.jd_link);
+    assert.ok(isGrounded(q.evidence[0], resume));
+  }
+});

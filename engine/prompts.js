@@ -116,3 +116,94 @@ export const FEEDBACK_SCHEMA = {
   },
   required: ["scores", "verdict", "strengths", "gaps", "improved_answer", "used_evidence"],
 };
+
+// ---------- Step C: fit analysis ----------
+// The model labels each requirement; it does NOT produce a match percentage.
+// Code computes the score from these labels (see matchScore in coach.js).
+export const FIT_SYSTEM = `You are an experienced recruiter comparing a candidate's resume with a job description.
+${DATA_RULE}
+
+First decide input_ok and input_problem exactly as a hiring manager would: <resume> should describe a person's experience and <job_description> should describe a role. If not, return empty lists.
+
+List the role's requirements (at most 12, most important first):
+- requirement: a short phrase copied word for word from the job description.
+- importance: "must_have" if the job description presents it as required; "nice_to_have" if it says preferred, bonus, plus or similar.
+- status: "met" if the resume clearly shows it, "partial" if the resume shows something related or weaker, "missing" if nothing.
+- evidence: 0-2 short quotes copied word for word from the resume that support the status. Empty when missing.
+- advice: one sentence on how to handle this requirement in an interview.
+
+Then talking_points: the 3-5 strongest things the candidate should lead with in an interview for this role.
+- point: what to say, in plain words. why: which requirement it serves. evidence: 1-2 quotes copied word for word from the resume.
+
+summary: two sentences on the overall fit. Do not give a percentage or score.`;
+
+export function fitPrompt({ resume, jd }) {
+  return `${fence("resume", resume)}
+
+${fence("job_description", jd)}
+
+Compare them.`;
+}
+
+const quotes = (max) => ({ type: "array", items: { type: "string" }, maxItems: max });
+export const FIT_SCHEMA = {
+  type: "object",
+  properties: {
+    input_ok: { type: "boolean" },
+    input_problem: { type: "string" },
+    summary: { type: "string" },
+    requirements: {
+      type: "array",
+      maxItems: 12,
+      items: {
+        type: "object",
+        properties: {
+          requirement: { type: "string" },
+          importance: { type: "string", enum: ["must_have", "nice_to_have"] },
+          status: { type: "string", enum: ["met", "partial", "missing"] },
+          evidence: quotes(2),
+          advice: { type: "string" },
+        },
+        required: ["requirement", "importance", "status", "evidence", "advice"],
+      },
+    },
+    talking_points: {
+      type: "array",
+      maxItems: 5,
+      items: {
+        type: "object",
+        properties: { point: { type: "string" }, why: { type: "string" }, evidence: quotes(2) },
+        required: ["point", "why", "evidence"],
+      },
+    },
+  },
+  required: ["input_ok", "input_problem", "summary", "requirements", "talking_points"],
+};
+
+// ---------- Step D: coach chat ----------
+// The resume and job description are fenced as data. The user's own chat messages are NOT
+// fenced: they are the user's requests, which is the point of a chat.
+export const CHAT_SYSTEM = `You are Rehearse, a friendly, direct interview coach.
+${DATA_RULE}
+You know the candidate's resume and the job description they are preparing for. Help them prepare: practice answers, explain concepts from the job description, suggest what to emphasise.
+Never invent facts about the candidate's experience. If a detail isn't in the resume or the conversation, say so, or use a [bracketed placeholder] for them to fill in.
+Keep replies under 200 words unless asked for more. Plain text only: no markdown headings or bold; simple "-" bullets are fine.`;
+
+export function chatPrompt({ resume, jd, messages }) {
+  const convo = messages.map((m) => `${m.role === "assistant" ? "Coach" : "Candidate"}: ${m.content}`).join("\n\n");
+  return `${fence("resume", resume)}
+
+${fence("job_description", jd)}
+
+Conversation so far:
+
+${convo}
+
+Write the coach's next reply.`;
+}
+
+export const CHAT_SCHEMA = {
+  type: "object",
+  properties: { reply: { type: "string" } },
+  required: ["reply"],
+};

@@ -10,7 +10,8 @@
     "dev": "node dev.js",
     "mock": "COACH_MOCK=1 node dev.js",
     "test": "node --test test/",
-    "try": "node scripts/try-providers.js"
+    "try": "node scripts/try-providers.js",
+    "try:engine": "node scripts/try-engine.js"
   },
   "dependencies": {
     "@google/genai": "^3.12.0"

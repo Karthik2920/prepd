@@ -1,4 +1,5 @@
-// A fake provider: instant, free, offline. Returns placeholder data shaped by the schema.
+// A fake provider: instant, free, offline. Uses the feature's mock builder if it has one,
+// otherwise placeholder data shaped by the schema.
 // Tests use it, and the UI can be built against it before any real AI is connected.
 import { exampleFromSchema } from "../schema.js";
 
@@ -12,7 +13,7 @@ export const mock = {
     return { installed: true, signedIn: true };
   },
 
-  async ask({ schema }) {
-    return exampleFromSchema(schema);
+  async ask({ schema, mock }) {
+    return mock ? mock() : exampleFromSchema(schema);
   },
 };

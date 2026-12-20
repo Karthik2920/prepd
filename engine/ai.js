@@ -21,14 +21,15 @@ export async function detectProviders() {
 
 // Ask a provider for JSON matching `schema`. If the answer is broken or the wrong shape,
 // try once more, then give up with a clear error. `provider` is an id or a provider object.
-export async function ask({ provider, system, prompt, schema, model, timeoutMs = 120_000 }) {
+// `mock` (optional) builds realistic fake output from the real inputs; only the mock provider uses it.
+export async function ask({ provider, system, prompt, schema, model, mock, timeoutMs = 120_000 }) {
   const p = typeof provider === "string" ? PROVIDERS[provider] : provider;
   if (!p) throw new AiError("failed", `Unknown provider: ${provider}`);
 
   let lastProblem = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      const result = await p.ask({ system, prompt, schema, model, timeoutMs });
+      const result = await p.ask({ system, prompt, schema, model, mock, timeoutMs });
       const problems = validate(result, schema);
       if (!problems.length) return result;
       lastProblem = problems.slice(0, 5).join("; ");
