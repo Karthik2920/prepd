@@ -1,5 +1,5 @@
 // Grounding guard: plain code (no AI) that checks the model's output against the
-// candidate's own text. Files starting with "_" in api/ are helpers, not endpoints.
+// candidate's own text. Used by every feature to filter quotes and flag invented numbers.
 
 // Make two texts comparable: same quote/dash characters, no bullets, lowercase,
 // single spaces. A PDF often turns "don't" into "don’t" or a list into "• item",

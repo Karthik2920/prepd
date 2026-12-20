@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fence, questionsPrompt, feedbackPrompt, QUESTIONS_SCHEMA, FEEDBACK_SCHEMA } from "../api/_prompts.js";
+import { fence, questionsPrompt, feedbackPrompt, QUESTIONS_SCHEMA, FEEDBACK_SCHEMA } from "../engine/prompts.js";
 
 test("fence wraps text in tags", () => {
   assert.equal(fence("resume", "  Built a CLI  "), "<resume>\nBuilt a CLI\n</resume>");

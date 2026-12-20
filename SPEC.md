@@ -66,7 +66,7 @@ The app detects which CLIs are installed and signed in, and shows a setup guide 
 ## Build plan (one layer at a time)
 1. ✅ Grounding guard (`_ground.js` + tests)
 2. ✅ Prompts and schemas (`_prompts.js` + tests)
-3. Provider adapter: one `ask({ system, prompt, schema })` for Claude, Codex, Gemini, built-in and a mock; CLI detection
+3. ✅ Provider adapter: one `ask({ system, prompt, schema })` for Claude, Codex, Gemini, built-in and a mock; CLI detection
 4. Engine: questions, feedback, fit analysis and chat, using prompts + adapter + guard (tested with the mock)
 5. Electron shell: window, safe bridge (IPC), engine wired in
 6. UI: Workspace + Fit Analysis

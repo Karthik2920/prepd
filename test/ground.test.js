@@ -1,7 +1,7 @@
 // Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isGrounded, groundedOnly, numbersIn, unverifiedNumbers } from "../api/_ground.js";
+import { isGrounded, groundedOnly, numbersIn, unverifiedNumbers } from "../engine/ground.js";
 
 const resume = `• Built Python and FastAPI integrations that cut manual intake work by 35%.
 Led a team of 4 engineers. Processed 1,200 claims/day — don’t-miss SLAs.`;

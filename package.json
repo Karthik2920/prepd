@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "description": "Mock interviews built from your real resume. Static page plus one Vercel function (/api/coach).",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "node dev.js",
     "mock": "COACH_MOCK=1 node dev.js",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "try": "node scripts/try-providers.js"
   },
   "dependencies": {
     "@google/genai": "^3.12.0"
