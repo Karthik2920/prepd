@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("prepd", {
   platform: process.platform, // lets the page leave room for the Mac window buttons
   detectProviders: call("detectProviders"),
   sample: call("sample"),
+  copyText: call("copyText"),
   readResumeFile: call("readResumeFile"),
   fetchJob: call("fetchJob"),
   openJobPage: call("openJobPage"),
@@ -18,6 +19,10 @@ contextBridge.exposeInMainWorld("prepd", {
   closeJobPage: call("closeJobPage"),
   // Updates from Prepd's browser window. Only the plain info object is passed on, never the raw event.
   onJobPage: (callback) => ipcRenderer.on("prepd:job-page", (_event, info) => callback(info)),
+  micAccess: call("micAccess"),
+  prepareVoice: call("prepareVoice"),
+  transcribe: call("transcribe"),
+  onVoice: (callback) => ipcRenderer.on("prepd:voice", (_event, info) => callback(info)),
   analyzeFit: call("analyzeFit"),
   generateQuestions: call("generateQuestions"),
   getFeedback: call("getFeedback"),

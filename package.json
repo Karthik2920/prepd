@@ -11,10 +11,12 @@
     "try": "node scripts/try-providers.js",
     "try:engine": "node scripts/try-engine.js",
     "app": "electron .",
-    "smoke": "PREPD_SMOKE=1 electron ."
+    "smoke": "PREPD_SMOKE=1 electron .",
+    "try:voice": "node scripts/try-voice.js"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
+    "@huggingface/transformers": "^4.3.2",
     "mammoth": "^1.13.1",
     "node-html-parser": "^9.0.22",
     "pdfjs-dist": "^6.5.438",

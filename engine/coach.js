@@ -89,6 +89,12 @@ export async function generateQuestions({ resume, jd, type = "mixed", count = 5,
     testing: q.testing.trim(),
     jd_link: isGrounded(q.jd_link, jd) ? q.jd_link.trim() : "",
     evidence: groundedOnly(q.evidence, resume).slice(0, 3),
+    // Hints: cues, not an answer. A cue with a number that isn't in the resume or job is dropped.
+    outline: q.outline
+      .map((o) => ({ label: o.label.trim().slice(0, 24), cue: o.cue.trim().slice(0, 140) }))
+      .filter((o) => o.label && o.cue && !unverifiedNumbers(o.cue, resume, jd).length)
+      .slice(0, 5),
+    keywords: groundedOnly(q.keywords, jd).map((k) => k.trim()).slice(0, 5),
   }));
   if (!questions.length) throw new AiError("bad_output", "The AI didn't write any questions. Please try again.");
   return { input_ok: true, input_problem: "", role_title: out.role_title.trim(), questions };

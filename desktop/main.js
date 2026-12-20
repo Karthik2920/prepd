@@ -1,6 +1,6 @@
 // Electron main process: the only part of the app with full access to the computer.
 // It opens the window, and runs the engine when the window asks through the bridge.
-import { app, BrowserWindow, ipcMain, nativeTheme, net, session, shell } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, nativeTheme, net, session, shell } from "electron";
 import { tmpdir } from "node:os";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -11,6 +11,7 @@ import { SAMPLE_RESUME, SAMPLE_JD } from "../engine/sample.js";
 import { extractResumeText } from "../engine/extract/resume-file.js";
 import { fetchJobPosting } from "../engine/extract/job-page.js";
 import { openJobPage, captureJobPage, closeJobPage, onJobPageChange } from "./job-browser.js";
+import { micAccess, prepareVoice, transcribeAudio, onVoiceChange, stopVoice } from "./voice.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(here, "..", "ui");
@@ -27,6 +28,12 @@ const API = {
   openJobPage,
   captureJobPage: () => captureJobPage(),
   closeJobPage: () => closeJobPage(),
+  // Copy report: written by the main process, so the page needs no clipboard permission.
+  copyText: ({ text }) => { clipboard.writeText(String(text || "").slice(0, 200_000)); return true; },
+  // Voice answers: speech becomes text on this computer, in a background process.
+  micAccess: () => micAccess(),
+  prepareVoice: () => prepareVoice(),
+  transcribe: ({ audio }) => transcribeAudio({ audio }),
   analyzeFit,
   generateQuestions,
   getFeedback,
@@ -41,6 +48,7 @@ function plainInput(input) {
   for (const [k, v] of Object.entries(input)) {
     if (["string", "number", "boolean"].includes(typeof v) || Array.isArray(v)) out[k] = v;
     else if (k === "bytes" && v instanceof Uint8Array) out[k] = v; // a file the user chose (size is checked by the reader)
+    else if (k === "audio" && v instanceof Float32Array) out[k] = v; // a voice recording (length is checked by the transcriber)
   }
   if (typeof out.provider !== "string") delete out.provider;
   return out;
@@ -63,10 +71,24 @@ for (const [name, fn] of Object.entries(API)) {
 
 const SMOKE = process.env.PREPD_SMOKE === "1"; // automated check: see runSmokeTest below
 
+// In the automated check, a spoken WAV file (made with macOS's `say`) stands in for the microphone.
+const SMOKE_VOICE = SMOKE && process.platform === "darwin" ? path.join(tmpdir(), "prepd-smoke-voice.wav") : "";
+if (SMOKE_VOICE) {
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("say", ["-o", SMOKE_VOICE, "--data-format=LEI16@16000", "I designed REST APIs in Flask for the mobile team, and I wrote automated tests for every endpoint."]);
+  app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
+  app.commandLine.appendSwitch("disable-features", "AudioServiceOutOfProcess,AudioServiceSandbox"); // lets the fake mic read the file (tests only)
+  app.commandLine.appendSwitch("use-fake-device-for-media-stream");
+  app.commandLine.appendSwitch("use-file-for-fake-audio-capture", `${SMOKE_VOICE}%noloop`);
+}
+
 let mainWindow = null;
 // Tell the app window what Prepd's browser is doing (loading, waiting, found a job, closed).
 onJobPageChange((info) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("prepd:job-page", info);
+});
+onVoiceChange((info) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("prepd:voice", info);
 });
 
 function createWindow() {
@@ -106,16 +128,23 @@ function createWindow() {
 
 app.whenReady().then(() => {
   // No camera, microphone, location or notifications for now. (The Practice Room in v1.5 will ask for the mic.)
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  // The only permission Prepd's page gets is the microphone, for voice answers, and only from our own page.
+  const micOnly = (permission, details, url) =>
+    permission === "media" && String(url || "").startsWith(UI_URL) && (!details?.mediaTypes || details.mediaTypes.every((t) => t === "audio"));
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => callback(micOnly(permission, details, details?.requestingUrl || wc.getURL())));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, origin, details) => micOnly(permission, details, details?.requestingUrl || origin));
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+app.on("before-quit", () => stopVoice());
 
 // `npm run smoke`: drives the real window with the mock provider: loads the sample, runs a fit
 // analysis, and saves screenshots of both screens in light and dark. Proves window + bridge + engine work.
 function runSmokeTest(win) {
+  // Page errors are printed, so a failing check says why.
+  win.webContents.on("console-message", (details) => { if (details.level === "error" || details.level === 3) console.log("PAGE ERROR:", details.message); });
   win.webContents.once("did-finish-load", async () => {
     const js = (code) => win.webContents.executeJavaScript(code);
     const dir = path.join(tmpdir(), "prepd-shots");
@@ -161,6 +190,56 @@ function runSmokeTest(win) {
         await js(`document.querySelector("[data-tab=say]").click(); 1`);
         await shot(`5-fit-say-${theme}`);
       }
+      // Mock interview: 3 questions, answer one, skip one, answer one, then the summary.
+      nativeTheme.themeSource = "light";
+      await js(`document.querySelector("#to-interview").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#page-interview").hidden`));
+      await js(`document.querySelector("[data-ivcount='3']").click(); 1`);
+      await shot("8-interview-setup-light");
+      await js(`document.querySelector("#iv-start").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-question").hidden && document.querySelector("#iv-q").textContent.length > 0`));
+      const answer = "At my internship there was a login bug affecting users. I reproduced it, found that bad input was not validated, added input validation and a regression test, and it stopped happening.";
+      await js(`{ const a = document.querySelector("#iv-answer"); a.value = ${JSON.stringify(answer)}; a.dispatchEvent(new Event("input")); } 1`);
+      await shot("9-interview-question-light");
+      await js(`document.querySelector("#iv-right").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-feedback-view").hidden`));
+      await shot("10-interview-feedback-light");
+      nativeTheme.themeSource = "dark";
+      await shot("10-interview-feedback-dark");
+      nativeTheme.themeSource = "light";
+      await js(`document.querySelector("#iv-right").click(); 1`); // next question
+      await waitFor(() => js(`!document.querySelector("#iv-answer-view").hidden && document.querySelector("#iv-kicker").textContent.startsWith("Question 2")`));
+      await js(`document.querySelector("#iv-left").click(); 1`); // skip
+      await waitFor(() => js(`document.querySelector("#iv-kicker").textContent.startsWith("Question 3")`));
+      if (SMOKE_VOICE) {
+        // Answer question 3 by voice: press Speak, let the fake microphone play, press Stop.
+        await js(`document.querySelector("#iv-speak").click(); 1`);
+        await waitFor(() => js(`!document.querySelector("#iv-recorder").hidden`));
+        await new Promise((r) => setTimeout(r, 4000));
+        await shot("9b-interview-recording-light");
+        await new Promise((r) => setTimeout(r, 4500));
+        await js(`document.querySelector("#iv-stop").click(); 1`);
+        await waitFor(() => js(`document.querySelector("#iv-recorder").hidden`), 180_000); // first run downloads the model
+        console.log("SMOKE voice:", await js(`document.querySelector("#iv-status").textContent + " || " + document.querySelector("#iv-answer").value`));
+        await shot("9c-interview-after-voice-light");
+        await js(`document.querySelector("#iv-right").click(); 1`);
+      } else {
+        await js(`{ const a = document.querySelector("#iv-answer"); a.value = ${JSON.stringify(answer + " It took two days and I shipped the fix with a test.")}; a.dispatchEvent(new Event("input")); document.querySelector("#iv-right").click(); } 1`);
+      }
+      await waitFor(() => js(`!document.querySelector("#iv-feedback-view").hidden`));
+      await js(`document.querySelector("#iv-right").click(); 1`); // see summary
+      await waitFor(() => js(`!document.querySelector("#iv-summary").hidden`));
+      await new Promise((r) => setTimeout(r, 1300));
+      await shot("11-interview-summary-light");
+      nativeTheme.themeSource = "dark";
+      await shot("11-interview-summary-dark");
+      console.log("SMOKE interview:", await js(`document.querySelector("#iv-sum-title").textContent + " | " + [...document.querySelectorAll(".score-chip")].map(c => c.textContent).join(", ")`));
+      const saved = String((await clipboard.readText()) ?? ""); // put the user's clipboard back afterwards
+      await js(`document.querySelector("#iv-copy").click(); 1`);
+      await new Promise((r) => setTimeout(r, 500));
+      console.log("SMOKE copy:", await js(`document.querySelector("#iv-copy-status").textContent`), "|", String(await clipboard.readText()).split("\n")[0]);
+      clipboard.writeText(saved);
+
       // Optional: PREPD_SMOKE_URL=<job link> also tries the Job page's link flow (and Prepd's browser for LinkedIn).
       if (process.env.PREPD_SMOKE_URL) {
         nativeTheme.themeSource = "light";

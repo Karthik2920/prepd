@@ -20,7 +20,7 @@
         <button type="button" data-go="resume" aria-current="page">Resume</button>
         <button type="button" data-go="job">Job</button>
         <button type="button" data-go="fit" disabled>Fit</button>
-        <button type="button" disabled title="Coming in the next step">Interview</button>
+        <button type="button" data-go="interview" disabled title="Add your resume and the job first">Interview</button>
         <button type="button" disabled title="Coming soon">Chat</button>
       </nav>
       <label class="model">
@@ -188,7 +188,165 @@
       <div class="page-foot">
         <button type="button" class="link" id="edit">‹ Edit resume or job</button>
         <div class="ctas">
-          <button type="button" class="btn" disabled title="Coming in the next step">Practice in Mock Interview</button>
+          <button type="button" class="btn" id="to-interview">Practice in Mock Interview</button>
+        </div>
+      </div>
+    </section>
+    <!-- ================= Page 4: Mock interview ================= -->
+    <section class="page" id="page-interview" aria-label="Mock interview" hidden>
+
+      <!-- Setup -->
+      <div class="iv" id="iv-setup">
+        <div class="page-head">
+          <p class="kicker">Mock interview</p>
+          <h1 tabindex="-1">Practice the real thing.<br><span class="soft">Questions built from your resume.</span></h1>
+        </div>
+        <div class="page-body setup-grid">
+          <div class="panel">
+            <p class="eyebrow">Interview type</p>
+            <div class="seg" role="group" aria-label="Interview type">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" data-ivtype="mixed" aria-pressed="true">Mixed</button>
+              <button type="button" data-ivtype="behavioral" aria-pressed="false">Behavioral</button>
+              <button type="button" data-ivtype="technical" aria-pressed="false">Technical</button>
+            </div>
+            <p class="dim small" id="iv-type-note"></p>
+          </div>
+          <div class="panel">
+            <p class="eyebrow">Number of questions</p>
+            <div class="seg" role="group" aria-label="Number of questions">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" data-ivcount="3" aria-pressed="false">3</button>
+              <button type="button" data-ivcount="5" aria-pressed="true">5</button>
+              <button type="button" data-ivcount="8" aria-pressed="false">8</button>
+            </div>
+            <p class="dim small" id="iv-count-note"></p>
+          </div>
+          <div class="panel steps-panel">
+            <ol class="steps3">
+              <li><b>Answer in your own words.</b><span>One question at a time, like the real thing. Hints sit beside the answer if you need them.</span></li>
+              <li><b>Get scored on four things.</b><span>Relevance, structure, specific details, and fit for this role, each out of 5.</span></li>
+              <li><b>See a stronger answer.</b><span>Built only from your resume and your answer, with gaps highlighted for you to fill in.</span></li>
+            </ol>
+          </div>
+          <div class="thinking" id="iv-setup-thinking" hidden>
+            <div class="orb" aria-hidden="true"></div>
+            <p class="thinking-title"></p>
+            <p class="thinking-step" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="page-foot">
+          <p class="status" id="iv-setup-status" role="status" aria-live="polite"></p>
+          <div class="ctas"><button type="button" class="btn" id="iv-start">Start interview</button></div>
+        </div>
+      </div>
+
+      <!-- One question -->
+      <div class="iv" id="iv-question" hidden>
+        <div class="page-head">
+          <div class="progress" id="iv-progress" aria-hidden="true"></div>
+          <p class="kicker" id="iv-kicker"></p>
+          <h1 class="question" id="iv-q" tabindex="-1"></h1>
+        </div>
+
+        <div class="page-body q-grid" id="iv-answer-view">
+          <div class="panel answer-panel">
+            <div class="panel-top">
+              <label for="iv-answer" class="field-label">Your answer</label>
+              <div class="answer-tools">
+                <p class="meta"><span id="iv-words">0</span> words · aim for 150–300</p>
+                <button type="button" class="btn sm speak" id="iv-speak">
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+                  Speak
+                </button>
+              </div>
+            </div>
+            <div class="recorder" id="iv-recorder" hidden>
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span class="rec-time" id="iv-rec-time">0:00</span>
+              <canvas class="wave" id="iv-wave" width="600" height="56" aria-hidden="true"></canvas>
+              <span class="rec-note" id="iv-rec-note"></span>
+              <button type="button" class="btn sm stop" id="iv-stop">Stop</button>
+            </div>
+            <textarea id="iv-answer" maxlength="4000" placeholder="Type, or press Speak and answer out loud. For a story, try Situation → Task → Action → Result."></textarea>
+            <p class="status" id="iv-status" role="status" aria-live="polite"></p>
+            <div class="thinking" id="iv-thinking" hidden>
+              <div class="orb" aria-hidden="true"></div>
+              <p class="thinking-title"></p>
+              <p class="thinking-step" aria-live="polite"></p>
+            </div>
+          </div>
+          <aside class="panel hints" aria-labelledby="iv-hints-h">
+            <div class="hints-top">
+              <h2 class="hints-title" id="iv-hints-h">How to answer</h2>
+              <button type="button" class="link small-link" id="iv-hints-toggle" aria-expanded="true" aria-controls="iv-hints-body">Hide hints</button>
+            </div>
+            <div class="hints-body" id="iv-hints-body">
+              <p class="dim small">Cues, not a script. Build your own sentences from them.</p>
+              <ol class="outline" id="iv-outline"></ol>
+              <div id="iv-kw-wrap">
+                <p class="eyebrow">Words to use</p>
+                <div class="keywords" id="iv-keywords"></div>
+              </div>
+              <details class="more">
+                <summary>What they're testing</summary>
+                <p id="iv-testing"></p>
+                <div id="iv-jd-wrap">
+                  <p class="eyebrow">From the job</p>
+                  <blockquote id="iv-jd"></blockquote>
+                </div>
+                <div id="iv-ev-wrap">
+                  <p class="eyebrow">From your resume</p>
+                  <ul class="evidence" id="iv-evidence"></ul>
+                </div>
+              </details>
+            </div>
+            <p class="hints-off" id="iv-hints-off" hidden>Hints are hidden. Answer from memory, like the real thing.</p>
+          </aside>
+        </div>
+
+        <div class="page-body fb-grid" id="iv-feedback-view" hidden>
+          <div class="fb-left">
+            <div class="band scores" id="iv-scores"></div>
+            <div class="panel notes" id="iv-notes"></div>
+          </div>
+          <div class="panel improved">
+            <p class="eyebrow">A stronger answer</p>
+            <p class="dim small">Uses only your resume and your answer. Replace each <mark class="ph">highlighted part</mark> with your real details.</p>
+            <p class="improved-text" id="iv-improved"></p>
+            <p class="warn" id="iv-warn" hidden></p>
+          </div>
+        </div>
+
+        <div class="page-foot">
+          <button type="button" class="link" id="iv-left"></button>
+          <div class="ctas"><button type="button" class="btn" id="iv-right"></button></div>
+        </div>
+      </div>
+
+      <!-- Summary -->
+      <div class="iv" id="iv-summary" hidden>
+        <div class="page-head">
+          <p class="kicker">Interview complete</p>
+          <h1 id="iv-sum-title" tabindex="-1"></h1>
+        </div>
+        <div class="page-body sum-grid">
+          <div class="band" id="iv-sum-band"></div>
+          <div class="panel sum-next">
+            <p class="eyebrow">Work on these next</p>
+            <ul id="iv-sum-next"></ul>
+          </div>
+          <div class="panel sum-list">
+            <p class="eyebrow">Question by question</p>
+            <ol id="iv-sum-list"></ol>
+          </div>
+        </div>
+        <div class="page-foot">
+          <button type="button" class="link" id="iv-again">‹ Practice again</button>
+          <div class="ctas">
+            <p class="status" id="iv-copy-status" role="status" aria-live="polite"></p>
+            <button type="button" class="btn" id="iv-copy">Copy report</button>
+          </div>
         </div>
       </div>
     </section>

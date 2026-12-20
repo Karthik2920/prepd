@@ -52,6 +52,12 @@ function play(node) {
   node.classList.add("play");
 }
 
+// Move keyboard and screen-reader focus to the heading that's actually on screen.
+function focusHeading(scope) {
+  const h = $$(`${scope} h1`).find((x) => x.offsetParent);
+  if (h) h.focus({ preventScroll: true });
+}
+
 // Slide each pill (.thumb) under the chosen item of its group.
 function placeThumbs() {
   for (const thumb of $$(".thumb")) {
@@ -70,19 +76,22 @@ function placeThumbs() {
 function countUp(node) {
   const to = Number(node.dataset.count);
   const suffix = node.dataset.suffix || "";
-  if (calm() || !to) return void (node.textContent = `${to}${suffix}`);
+  const places = Number(node.dataset.decimals || 0);
+  const show = (v) => `${v.toFixed(places)}${suffix}`;
+  if (calm() || !to) return void (node.textContent = show(to));
   const start = performance.now();
   const ms = 1200;
   const tick = (now) => {
     const t = Math.min(1, (now - start) / ms);
-    node.textContent = `${Math.round(to * (1 - Math.pow(1 - t, 3)))}${suffix}`;
+    const v = to * (1 - Math.pow(1 - t, 3));
+    node.textContent = show(places ? v : Math.round(v));
     if (t < 1) requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
 }
 
 // ---------- pages ----------
-const ORDER = ["resume", "job", "fit"];
+const ORDER = ["resume", "job", "fit", "interview"];
 
 function go(page, after) {
   const from = state.page;
@@ -95,7 +104,7 @@ function go(page, after) {
     }
     $("#main").scrollTop = 0;
     placeThumbs();
-    $(`#page-${page} h1`).focus({ preventScroll: true }); // screen readers announce the new page
+    focusHeading(`#page-${page}`); // screen readers announce the new page
     if (after) after();
   };
   // Slide forward or back, like turning pages. The browser animates between the two snapshots.
@@ -253,6 +262,477 @@ async function useJob() {
   }
 }
 
+// ---------- page 4: mock interview ----------
+const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], hideHints: false };
+const RUBRIC = [
+  ["relevance", "Answers the question"],
+  ["structure", "Structure (STAR)"],
+  ["specificity", "Specific details"],
+  ["role_fit", "Fits the role"],
+];
+const WORK_ON = { relevance: "stay on the question", structure: "structure (STAR)", specificity: "more specific details", role_fit: "show fit for the role" };
+const TYPE_NOTES = {
+  mixed: "Half “tell me about a time…”, half skills and problem solving.",
+  behavioral: "Stories about real situations: teamwork, problems, results.",
+  technical: "Skills, design choices and problem solving for this role.",
+};
+const COUNT_NOTES = { 3: "About 10 minutes.", 5: "About 15–20 minutes.", 8: "About 30 minutes, like a full round." };
+const FEEDBACK_STEPS = ["Checking it answers the question", "Looking for Situation, Task, Action and Result", "Comparing it with the job", "Writing a stronger version from your resume"];
+
+// Switch between setup, question and summary, sliding like a page turn.
+function ivShow(view, dir = "forward", change) {
+  const swap = () => {
+    if (change) change();
+    for (const v of ["setup", "question", "summary"]) $(`#iv-${v}`).hidden = v !== view;
+    $("#main").scrollTop = 0;
+    placeThumbs();
+    focusHeading("#page-interview");
+  };
+  document.documentElement.dataset.dir = dir;
+  if (document.startViewTransition && !calm()) document.startViewTransition(swap);
+  else swap();
+}
+
+function ivSetOption(attr, value) {
+  for (const b of $$(`[${attr}]`)) b.setAttribute("aria-pressed", String(b.getAttribute(attr) === String(value)));
+  placeThumbs();
+}
+
+function renderSetupNotes() {
+  $("#iv-type-note").textContent = TYPE_NOTES[iv.type];
+  $("#iv-count-note").textContent = COUNT_NOTES[iv.count];
+}
+
+async function startInterview() {
+  const resume = $("#resume").value.trim();
+  const jd = $("#jd").value.trim();
+  if (!resume || !jd) return setStatus("#iv-setup-status", "Add your resume and the job first.", true);
+  const provider = $("#provider").value;
+  const label = $("#provider").selectedOptions[0]?.textContent || "the AI";
+  const button = $("#iv-start");
+  button.disabled = true;
+  setStatus("#iv-setup-status", "");
+  const stop = think(provider === "mock" ? "Writing your questions" : `Asking ${label}`, provider === "mock" ? "" : "Usually 10–20 seconds.", "#iv-setup-thinking",
+    ["Reading the job description", "Finding what they'll want to test", "Matching it to your resume", "Writing your questions"]);
+  try {
+    const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, provider });
+    if (!out.input_ok) return setStatus("#iv-setup-status", out.input_problem, true);
+    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [] });
+    stop();
+    ivShow("question", "forward", renderQuestion);
+  } catch (err) {
+    setStatus("#iv-setup-status", err.message, true);
+  } finally {
+    stop();
+    button.disabled = false;
+  }
+}
+
+function renderProgress() {
+  $("#iv-progress").replaceChildren(...iv.questions.map((_, n) => el("i", n < iv.i ? "done" : n === iv.i ? "now" : "")));
+}
+
+function renderQuestion() {
+  const q = iv.questions[iv.i];
+  const last = iv.i === iv.questions.length - 1;
+  renderProgress();
+  $("#iv-kicker").textContent = `Question ${iv.i + 1} of ${iv.questions.length} · ${q.kind === "technical" ? "Technical" : "Behavioral"}`;
+  $("#iv-q").textContent = q.question;
+  $("#iv-testing").textContent = q.testing;
+  $("#iv-jd").textContent = q.jd_link;
+  $("#iv-jd-wrap").hidden = !q.jd_link;
+  $("#iv-evidence").replaceChildren(...q.evidence.map((e) => el("li", "", e)));
+  $("#iv-ev-wrap").hidden = !q.evidence.length;
+  // Hints: cues to build your own answer, and words from the job to work in.
+  $("#iv-outline").replaceChildren(...(q.outline || []).map((o, n) => {
+    const li = el("li", "cascade");
+    li.style.setProperty("--i", String(n));
+    li.append(el("b", "", o.label), el("span", "", o.cue));
+    return li;
+  }));
+  $("#iv-keywords").replaceChildren(...(q.keywords || []).map((k) => el("span", "", k)));
+  $("#iv-kw-wrap").hidden = !(q.keywords || []).length;
+  applyHints();
+  play($("#iv-hints-body"));
+  cancelRecording();
+  $("#iv-answer").value = iv.answers[iv.i] || "";
+  setStatus("#iv-status", "");
+  $("#iv-answer-view").hidden = false;
+  $("#iv-feedback-view").hidden = true;
+  $("#iv-left").textContent = last ? "Skip and finish ›" : "Skip this question ›";
+  $("#iv-right").textContent = "Get feedback";
+  $("#iv-right").dataset.action = "submit";
+  $("#iv-left").dataset.action = "skip";
+  updateWords();
+  play($("#iv-answer-view"));
+}
+
+function updateWords() {
+  const text = $("#iv-answer").value;
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  const lower = text.toLowerCase();
+  for (const chip of $$("#iv-keywords span")) chip.classList.toggle("used", lower.includes(chip.textContent.toLowerCase()));
+  $("#iv-words").textContent = String(words);
+  if ($("#iv-right").dataset.action === "submit") $("#iv-right").disabled = words < 3 || state.busy;
+}
+
+async function submitAnswer() {
+  if (rec.stream) await stopRecording();
+  const answer = $("#iv-answer").value.trim();
+  const q = iv.questions[iv.i];
+  const provider = $("#provider").value;
+  const label = $("#provider").selectedOptions[0]?.textContent || "the AI";
+  iv.answers[iv.i] = answer;
+  state.busy = true;
+  $("#iv-right").disabled = true;
+  setStatus("#iv-status", "");
+  const stop = think(provider === "mock" ? "Reading your answer" : `${label} is reading your answer`, provider === "mock" ? "" : "About 10–15 seconds.", "#iv-thinking", FEEDBACK_STEPS);
+  try {
+    const fb = await call("getFeedback", { resume: $("#resume").value, jd: $("#jd").value, question: q.question, answer, provider });
+    iv.feedback[iv.i] = fb;
+    stop();
+    const reveal = () => { renderFeedback(fb); $("#iv-answer-view").hidden = true; $("#iv-feedback-view").hidden = false; };
+    if (document.startViewTransition && !calm()) document.startViewTransition(reveal);
+    else reveal();
+  } catch (err) {
+    setStatus("#iv-status", err.message, true);
+  } finally {
+    stop();
+    state.busy = false;
+    updateWords();
+  }
+}
+
+// The improved answer, with every [placeholder] highlighted. Built from text nodes: no HTML from the AI.
+function withPlaceholders(text) {
+  return String(text).split(/(\[[^\]]+\])/).filter(Boolean).map((part) => (/^\[[^\]]+\]$/.test(part) ? el("mark", "ph", part.slice(1, -1)) : document.createTextNode(part)));
+}
+
+function renderFeedback(fb) {
+  const last = iv.i === iv.questions.length - 1;
+  // Scores: the average counts up and each rubric bar grows.
+  const avg = el("div", "avg");
+  const big = el("b", "", fb.average.toFixed(1));
+  Object.assign(big.dataset, { count: String(fb.average), decimals: "1" });
+  avg.append(big, el("span", "", "average out of 5"));
+  const bars = el("div", "bars");
+  RUBRIC.forEach(([key, name], n) => {
+    const row = el("div", "rbar");
+    const track = el("i");
+    track.style.setProperty("--w", `${(fb.scores[key] / 5) * 100}%`);
+    track.style.setProperty("--i", String(n));
+    row.append(el("span", "", name), track, el("b", "", `${fb.scores[key]}/5`));
+    row.setAttribute("aria-label", `${name}: ${fb.scores[key]} out of 5`);
+    bars.append(row);
+  });
+  $("#iv-scores").replaceChildren(avg, bars);
+
+  // What worked, what to add.
+  const notes = $("#iv-notes");
+  notes.replaceChildren(el("p", "verdict", fb.verdict));
+  const list = (title, items) => {
+    if (!items.length) return;
+    const ul = el("ul");
+    for (const it of items) ul.append(el("li", "", it));
+    notes.append(el("h3", "", title), ul);
+  };
+  list("What worked", fb.strengths);
+  list("What to add", fb.gaps);
+
+  $("#iv-improved").replaceChildren(...withPlaceholders(fb.improved_answer));
+  const warn = $("#iv-warn");
+  warn.hidden = !fb.unverified_numbers.length;
+  warn.textContent = fb.unverified_numbers.length
+    ? `Check ${fb.unverified_numbers.length === 1 ? "this number" : "these numbers"}: ${fb.unverified_numbers.join(", ")}. ${fb.unverified_numbers.length === 1 ? "It isn't" : "They aren't"} in your resume or your answer, so only say ${fb.unverified_numbers.length === 1 ? "it" : "them"} if ${fb.unverified_numbers.length === 1 ? "it's" : "they're"} true.`
+    : "";
+
+  $("#iv-left").textContent = "‹ Try again";
+  $("#iv-left").dataset.action = "retry";
+  $("#iv-right").textContent = last ? "See summary" : "Next question";
+  $("#iv-right").dataset.action = "next";
+  $("#iv-right").disabled = false;
+  requestAnimationFrame(() => $$("#iv-scores [data-count]").forEach(countUp));
+}
+
+function nextQuestion() {
+  cancelRecording();
+  if (iv.i < iv.questions.length - 1) {
+    ivShow("question", "forward", () => { iv.i++; renderQuestion(); });
+  } else {
+    ivShow("summary", "forward", renderSummary);
+  }
+}
+
+function ivLeft() {
+  const action = $("#iv-left").dataset.action;
+  if (action === "retry") {
+    const back = () => { $("#iv-feedback-view").hidden = true; $("#iv-answer-view").hidden = false; renderQuestion(); };
+    if (document.startViewTransition && !calm()) document.startViewTransition(back);
+    else back();
+    return;
+  }
+  iv.feedback[iv.i] = null; // skipped
+  iv.answers[iv.i] = iv.answers[iv.i] || "";
+  nextQuestion();
+}
+
+function ivRight() {
+  if ($("#iv-right").dataset.action === "submit") submitAnswer();
+  else nextQuestion();
+}
+
+// ---------- hints: show or hide ----------
+function applyHints() {
+  $("#iv-hints-body").hidden = iv.hideHints;
+  $("#iv-hints-off").hidden = !iv.hideHints;
+  $("#iv-hints-toggle").textContent = iv.hideHints ? "Show hints" : "Hide hints";
+  $("#iv-hints-toggle").setAttribute("aria-expanded", String(!iv.hideHints));
+}
+
+// ---------- voice answers ----------
+// Record from the microphone at 16 kHz (what Whisper wants), draw a live waveform, then
+// send the samples to the main process, which turns them into text on this computer.
+const rec = { stream: null, ctx: null, proc: null, analyser: null, chunks: [], started: 0, timer: 0, raf: 0, levels: [], voice: "" };
+const MAX_REC_SECONDS = 5 * 60;
+
+async function startRecording() {
+  if (rec.stream || state.busy) return;
+  setStatus("#iv-status", "");
+  const access = await call("micAccess").catch(() => ({ granted: false }));
+  if (!access.granted) {
+    return setStatus("#iv-status", access.settings
+      ? "Prepd isn't allowed to use the microphone. Turn it on in System Settings → Privacy & Security → Microphone."
+      : "Microphone access wasn't allowed.", true);
+  }
+  call("prepareVoice").catch(() => {}); // start loading the speech model while you talk
+  try {
+    rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch {
+    rec.stream = null;
+    return setStatus("#iv-status", "Couldn't start the microphone. Check that one is connected.", true);
+  }
+  rec.ctx = new AudioContext({ sampleRate: 16000 });
+  const source = rec.ctx.createMediaStreamSource(rec.stream);
+  rec.analyser = rec.ctx.createAnalyser();
+  rec.analyser.fftSize = 1024;
+  rec.proc = rec.ctx.createScriptProcessor(4096, 1, 1);
+  rec.chunks = [];
+  rec.proc.onaudioprocess = (e) => rec.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  source.connect(rec.analyser);
+  source.connect(rec.proc);
+  rec.proc.connect(rec.ctx.destination); // needed for it to run; it outputs silence
+  rec.started = performance.now();
+  rec.levels = [];
+
+  const box = $("#iv-recorder");
+  box.classList.remove("busy");
+  box.hidden = false;
+  $("#iv-rec-note").textContent = "Listening… press Stop when you're done";
+  $("#iv-speak").disabled = true;
+  $("#iv-stop").disabled = false;
+  $("#iv-stop").focus();
+  rec.timer = setInterval(() => {
+    const secs = Math.floor((performance.now() - rec.started) / 1000);
+    $("#iv-rec-time").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+    if (secs >= MAX_REC_SECONDS) stopRecording();
+  }, 250);
+  drawWave();
+}
+
+// A rolling bar waveform, like Voice Memos: one bar per ~50 ms of sound.
+function drawWave() {
+  const canvas = $("#iv-wave");
+  const g = canvas.getContext("2d");
+  const data = new Uint8Array(rec.analyser.fftSize);
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--fill").trim() || "#5856d6";
+  let last = 0;
+  const frame = (now) => {
+    if (!rec.analyser) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth * dpr;
+    const h = canvas.clientHeight * dpr;
+    if (canvas.width !== w) { canvas.width = w; canvas.height = h; }
+    if (now - last > 50) {
+      rec.analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (const v of data) sum += ((v - 128) / 128) ** 2;
+      rec.levels.push(Math.min(1, Math.sqrt(sum / data.length) * 4));
+      last = now;
+    }
+    const bar = 3 * dpr;
+    const gap = 2 * dpr;
+    const count = Math.floor(w / (bar + gap));
+    const shown = rec.levels.slice(-count);
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = color;
+    shown.forEach((lv, i) => {
+      const bh = Math.max(2 * dpr, lv * h);
+      g.beginPath();
+      g.roundRect(w - (shown.length - i) * (bar + gap), (h - bh) / 2, bar, bh, bar / 2);
+      g.fill();
+    });
+    rec.raf = requestAnimationFrame(frame);
+  };
+  rec.raf = requestAnimationFrame(frame);
+}
+
+function releaseMic() {
+  clearInterval(rec.timer);
+  cancelAnimationFrame(rec.raf);
+  if (rec.stream) for (const t of rec.stream.getTracks()) t.stop();
+  if (rec.ctx) rec.ctx.close().catch(() => {});
+  rec.stream = rec.ctx = rec.proc = rec.analyser = null;
+}
+
+function cancelRecording() {
+  if (!rec.stream) return;
+  releaseMic();
+  $("#iv-recorder").hidden = true;
+  $("#iv-speak").disabled = false;
+}
+
+async function stopRecording() {
+  if (!rec.stream) return;
+  const chunks = rec.chunks;
+  releaseMic();
+  const audio = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const c of chunks) { audio.set(c, at); at += c.length; }
+
+  // Too quiet to contain speech? Say so, instead of sending silence to the speech model.
+  let peak = 0;
+  let energy = 0;
+  for (const v of audio) { const a = Math.abs(v); if (a > peak) peak = a; energy += v * v; }
+  const rms = Math.sqrt(energy / Math.max(1, audio.length));
+  if (peak < 0.02 || rms < 0.002) {
+    $("#iv-recorder").hidden = true;
+    $("#iv-speak").disabled = false;
+    return setStatus("#iv-status", "Prepd couldn't hear you. Check that your microphone is on and not muted, then try again.", true);
+  }
+
+  const box = $("#iv-recorder");
+  box.classList.add("busy");
+  $("#iv-stop").disabled = true;
+  $("#iv-rec-note").textContent = rec.voice === "downloading" ? "Getting voice ready (one-time download)…" : "Turning your words into text…";
+  try {
+    const { text } = await call("transcribe", { audio });
+    const area = $("#iv-answer");
+    area.value = area.value.trim() ? `${area.value.trim()} ${text}` : text;
+    const added = text.split(/\s+/).filter(Boolean).length;
+    setStatus("#iv-status", `Added ${added} words from your voice. Edit anything you like before getting feedback.`);
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+  } catch (err) {
+    setStatus("#iv-status", err.message, true);
+  } finally {
+    box.hidden = true;
+    $("#iv-speak").disabled = false;
+    updateWords();
+  }
+}
+
+// Progress of the one-time speech model download, shown in the recorder.
+function onVoice(info) {
+  rec.voice = info.state;
+  const box = $("#iv-recorder");
+  if (box.hidden) return;
+  if (info.state === "downloading") {
+    $("#iv-rec-note").textContent = box.classList.contains("busy")
+      ? `Getting voice ready: ${info.progress}% (one-time download)`
+      : `Listening… (getting voice ready: ${info.progress}%)`;
+  }
+}
+
+// Everything on the summary is computed here from the scores, not by the AI.
+function summarize() {
+  const done = iv.questions.map((q, n) => ({ q, n, fb: iv.feedback[n] })).filter((x) => x.fb);
+  const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+  const overall = Math.round(mean(done.map((x) => x.fb.average)) * 10) / 10;
+  const rubric = RUBRIC.map(([key, name]) => ({ key, name, avg: Math.round(mean(done.map((x) => x.fb.scores[key])) * 10) / 10 }));
+  const weakest = [...rubric].sort((a, b) => a.avg - b.avg)[0];
+  // Gaps from the weakest answers first, without repeats.
+  const seen = new Set();
+  const next = [...done].sort((a, b) => a.fb.average - b.fb.average).flatMap((x) => x.fb.gaps).filter((g) => !seen.has(g.toLowerCase()) && seen.add(g.toLowerCase())).slice(0, 4);
+  const placeholders = done.reduce((n, x) => n + x.fb.placeholders.length, 0);
+  return { done, overall, rubric, weakest, next, placeholders };
+}
+
+function renderSummary() {
+  const sum = summarize();
+  const title = $("#iv-sum-title");
+  if (!sum.done.length) {
+    title.replaceChildren(document.createTextNode("No answers yet."), el("br"), el("span", "soft", "Answer at least one question to get a summary."));
+  } else {
+    const big = el("span", "", sum.overall.toFixed(1));
+    Object.assign(big.dataset, { count: String(sum.overall), decimals: "1" });
+    title.replaceChildren(big, document.createTextNode(" out of 5."), el("br"), el("span", "soft", `Next: ${WORK_ON[sum.weakest.key]}.`));
+  }
+
+  // Band: the ring for the overall score, bars for each rubric.
+  const bars = el("div", "bars");
+  sum.rubric.forEach((r, n) => {
+    const row = el("div", "rbar");
+    const track = el("i");
+    track.style.setProperty("--w", `${(r.avg / 5) * 100}%`);
+    track.style.setProperty("--i", String(n));
+    row.append(el("span", "", r.name), track, el("b", "", r.avg.toFixed(1)));
+    row.setAttribute("aria-label", `${r.name}: ${r.avg.toFixed(1)} out of 5`);
+    bars.append(row);
+  });
+  $("#iv-sum-band").replaceChildren(ring(Math.round((sum.overall / 5) * 100), `average ${sum.overall.toFixed(1)} out of 5`, sum.overall.toFixed(1), "out of 5"), bars);
+
+  const next = sum.next.map((g) => el("li", "", g));
+  if (sum.placeholders) next.push(el("li", "", `Fill in the ${sum.placeholders} highlighted ${sum.placeholders === 1 ? "detail" : "details"} in your stronger answers with real numbers and results.`));
+  $("#iv-sum-next").replaceChildren(...(next.length ? next : [el("li", "", "Answer a few questions to see what to work on.")]));
+
+  $("#iv-sum-list").replaceChildren(...iv.questions.map((q, n) => {
+    const fb = iv.feedback[n];
+    const li = el("li", "sum-row cascade");
+    li.style.setProperty("--i", String(n));
+    li.append(el("span", "n", String(n + 1)), el("span", "q", q.question), el("span", `score-chip${fb ? "" : " skipped"}`, fb ? fb.average.toFixed(1) : "Skipped"));
+    if (fb) li.append(el("small", "", fb.verdict));
+    return li;
+  }));
+  play($("#iv-sum-list").parentElement);
+  requestAnimationFrame(() => $$("#iv-summary [data-count]").forEach(countUp));
+}
+
+// A plain-text report the user can paste anywhere.
+function reportText() {
+  const sum = summarize();
+  const lines = [`Prepd mock interview: ${iv.role || firstLine($("#jd").value)}`, `Date: ${new Date().toLocaleDateString()}`, ""];
+  if (sum.done.length) {
+    lines.push(`Overall: ${sum.overall.toFixed(1)} / 5`, ...sum.rubric.map((r) => `- ${r.name}: ${r.avg.toFixed(1)}`), "", "Work on these next:", ...sum.next.map((g) => `- ${g}`), "");
+  }
+  iv.questions.forEach((q, n) => {
+    const fb = iv.feedback[n];
+    lines.push(`Q${n + 1}. ${q.question}`);
+    if (!fb) { lines.push("Skipped.", ""); return; }
+    lines.push(`Score: ${fb.average.toFixed(1)} / 5 (${RUBRIC.map(([k, name]) => `${name} ${fb.scores[k]}`).join(", ")})`, `Verdict: ${fb.verdict}`);
+    if (fb.gaps.length) lines.push(`To add: ${fb.gaps.join("; ")}`);
+    lines.push("Stronger answer:", fb.improved_answer, "");
+  });
+  return lines.join("\n");
+}
+
+async function copyReport() {
+  try {
+    await call("copyText", { text: reportText() });
+    setStatus("#iv-copy-status", "Copied. Paste it into your notes.");
+  } catch {
+    setStatus("#iv-copy-status", "Couldn't copy. Try again.", true);
+  }
+}
+
+function openInterview() {
+  go("interview", () => {
+    if (!iv.questions.length) { $("#iv-setup").hidden = false; $("#iv-question").hidden = true; $("#iv-summary").hidden = true; }
+    renderSetupNotes();
+    placeThumbs();
+    focusHeading("#page-interview");
+  });
+}
+
 // ---------- shared ----------
 function update() {
   $("#resume-count").textContent = $("#resume").value.length.toLocaleString("en-US");
@@ -260,6 +740,7 @@ function update() {
   const hasResume = Boolean($("#resume").value.trim());
   const hasJob = Boolean($("#jd").value.trim());
   $("#to-job").disabled = !hasResume;
+  $("[data-go=interview]").disabled = !(hasResume && hasJob);
   $("#analyze").disabled = state.busy || !hasResume || !hasJob || !$("#provider").value;
 }
 
@@ -307,14 +788,14 @@ async function analyze() {
 
 // The "thinking" overlay: a spinning orb and the steps Prepd goes through. Returns a stop function.
 const STEPS = ["Reading your resume", "Breaking the job into requirements", "Matching each one to your experience", "Checking every quote against your resume"];
-function think(title, note) {
-  const box = $("#thinking");
-  const step = $("#thinking-step");
-  $("#thinking-title").textContent = title;
+function think(title, note, boxSel = "#thinking", steps = STEPS) {
+  const box = $(boxSel);
+  const step = box.querySelector(".thinking-step");
+  box.querySelector(".thinking-title").textContent = title;
   box.hidden = false;
   let i = 0;
   const show = () => {
-    step.textContent = `${STEPS[i % STEPS.length]}…${i === 0 && note ? ` ${note}` : ""}`;
+    step.textContent = `${steps[i % steps.length]}…${i === 0 && note ? ` ${note}` : ""}`;
     play(step);
     i++;
   };
@@ -443,8 +924,9 @@ function renderFit() {
   }));
 }
 
+let ringCount = 0;
 // The score ring, like an Apple Watch Activity ring. The number is also in the label for screen readers.
-function ring(score, caption) {
+function ring(score, caption, centre = `${score}%`, under = "match") {
   const ns = "http://www.w3.org/2000/svg";
   const r = 72;
   const full = 2 * Math.PI * r;
@@ -456,7 +938,7 @@ function ring(score, caption) {
   svg.setAttribute("aria-hidden", "true");
   const defs = document.createElementNS(ns, "defs");
   const grad = document.createElementNS(ns, "linearGradient");
-  grad.id = "ring-grad";
+  grad.id = `ring-grad-${++ringCount}`; // unique: a gradient inside a hidden page isn't drawn
   for (const [offset, color] of [["0%", "#5e5ce6"], ["100%", "#ff375f"]]) {
     const stop = document.createElementNS(ns, "stop");
     stop.setAttribute("offset", offset);
@@ -470,13 +952,13 @@ function ring(score, caption) {
     if (cls) c.setAttribute("class", cls);
     return c;
   };
-  const val = circle("val", "url(#ring-grad)");
+  const val = circle("val", `url(#${grad.id})`);
   val.setAttribute("stroke-dasharray", `${full} ${full}`);
   val.style.setProperty("--full", String(full));
   val.style.setProperty("--off", String(full * (1 - Math.max(0, Math.min(100, score)) / 100)));
   svg.append(defs, circle("", "rgba(94, 92, 230, 0.24)"), val);
   const label = el("div");
-  label.append(el("b", "", `${score}%`), el("span", "", "match"));
+  label.append(el("b", "", centre), el("span", "", under));
   wrap.append(svg, label);
   return wrap;
 }
@@ -495,7 +977,7 @@ function chevron() {
 
 // ---------- wire up ----------
 document.documentElement.dataset.platform = window.prepd.platform;
-for (const b of $$("[data-go]")) b.addEventListener("click", () => go(b.dataset.go));
+for (const b of $$("[data-go]")) b.addEventListener("click", () => (b.dataset.go === "interview" ? openInterview() : go(b.dataset.go)));
 for (const b of $$("[data-resume]")) b.addEventListener("click", () => choose("data-resume", b.dataset.resume, resumeViews));
 for (const b of $$("[data-job]")) b.addEventListener("click", () => choose("data-job", b.dataset.job, jobViews));
 for (const b of $$("[data-tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -525,6 +1007,24 @@ $("#to-job").addEventListener("click", () => go("job"));
 $("#back-resume").addEventListener("click", () => go("resume"));
 $("#analyze").addEventListener("click", analyze);
 $("#edit").addEventListener("click", () => go("resume"));
+// Mock interview
+for (const b of $$("[data-ivtype]")) b.addEventListener("click", () => { iv.type = b.dataset.ivtype; ivSetOption("data-ivtype", iv.type); renderSetupNotes(); });
+for (const b of $$("[data-ivcount]")) b.addEventListener("click", () => { iv.count = Number(b.dataset.ivcount); ivSetOption("data-ivcount", iv.count); renderSetupNotes(); });
+$("#iv-start").addEventListener("click", startInterview);
+$("#iv-answer").addEventListener("input", updateWords);
+$("#iv-answer").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !$("#iv-right").disabled) { e.preventDefault(); ivRight(); } });
+$("#iv-left").addEventListener("click", () => { cancelRecording(); ivLeft(); });
+$("#iv-speak").addEventListener("click", startRecording);
+$("#iv-stop").addEventListener("click", stopRecording);
+$("#iv-recorder").addEventListener("keydown", (e) => { if (e.key === "Escape") { cancelRecording(); setStatus("#iv-status", "Recording discarded."); } });
+$("#iv-hints-toggle").addEventListener("click", () => { iv.hideHints = !iv.hideHints; applyHints(); if (!iv.hideHints) play($("#iv-hints-body")); });
+window.prepd.onVoice(onVoice);
+$("#iv-right").addEventListener("click", ivRight);
+$("#iv-again").addEventListener("click", () => ivShow("setup", "back", () => { iv.questions = []; renderSetupNotes(); }));
+$("#iv-copy").addEventListener("click", copyReport);
+$("#to-interview").addEventListener("click", openInterview);
+renderSetupNotes();
+
 window.addEventListener("resize", placeThumbs);
 document.fonts.ready.then(placeThumbs); // widths change once the system font is ready
 placeThumbs();

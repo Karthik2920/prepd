@@ -32,7 +32,11 @@ Write questions that a real interviewer for this role would ask THIS candidate:
 - "jd_link" is a short line copied word for word from the job description that the question connects to.
 - "evidence" is 1-3 short quotes copied word for word from the resume that the candidate could draw on. Copy exactly; do not paraphrase or fix typos. If nothing fits, return an empty list.
 - Behavioral questions ask about a past situation ("Tell me about a time..."). Technical questions probe skills, design choices or problem solving for this role.
-- Vary the questions; do not ask two about the same project or skill.`;
+- Vary the questions; do not ask two about the same project or skill.
+
+For each question also give hints that help the candidate build their OWN answer. Hints are cues, never a finished answer:
+- "outline": 3-5 short cues in the order they could answer. For behavioral questions use the labels Situation, Task, Action, Result. For technical questions use labels like Approach, Example, Trade-off, Check. Each cue is a few words pointing at a real fact from the resume, or at what to explain. No full sentences. Never invent facts or numbers: if the resume lacks a detail, name the kind of detail to add, like "your result, e.g. time saved".
+- "keywords": 2-5 words or short phrases copied word for word from the job description that a strong answer would naturally use.`;
 
 export function questionsPrompt({ resume, jd, type, count }) {
   const mix =
@@ -62,8 +66,18 @@ export const QUESTIONS_SCHEMA = {
           testing: { type: "string" },
           jd_link: { type: "string" },
           evidence: { type: "array", items: { type: "string" }, maxItems: 3 },
+          outline: {
+            type: "array",
+            maxItems: 5,
+            items: {
+              type: "object",
+              properties: { label: { type: "string" }, cue: { type: "string" } },
+              required: ["label", "cue"],
+            },
+          },
+          keywords: { type: "array", items: { type: "string" }, maxItems: 5 },
         },
-        required: ["question", "kind", "testing", "jd_link", "evidence"],
+        required: ["question", "kind", "testing", "jd_link", "evidence", "outline", "keywords"],
       },
     },
   },

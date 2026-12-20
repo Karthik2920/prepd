@@ -44,13 +44,18 @@ test("fit: invented requirements are removed and 'met' without real proof become
 test("questions: invented evidence and JD links are removed, count is respected", async () => {
   const q = (n) => ({ question: `Q${n}`, kind: "behavioral", testing: "t",
     jd_link: n === 1 ? "Clear written and verbal communication" : "Must love ping-pong",
-    evidence: ["Ran weekly lab sessions for 25 students", "Won a Turing Award"] });
+    evidence: ["Ran weekly lab sessions for 25 students", "Won a Turing Award"],
+    outline: [{ label: "Situation", cue: "TA role, 25 students a week" }, { label: "Result", cue: "pass rate up 30%" }],
+    keywords: ["written and verbal communication", "synergy"] });
   const ai = fakeAi({ input_ok: true, input_problem: "", role_title: "Software Engineer I", questions: [q(1), q(2), q(3), q(4)] });
   const out = await generateQuestions({ resume, jd, count: 3, provider: ai });
   assert.equal(out.questions.length, 3);
   assert.equal(out.questions[0].jd_link, "Clear written and verbal communication");
   assert.equal(out.questions[1].jd_link, "");
   assert.deepEqual(out.questions[0].evidence, ["Ran weekly lab sessions for 25 students"]);
+  // Hints: the cue with an invented number ("30%") is dropped; keywords must come from the job.
+  assert.deepEqual(out.questions[0].outline, [{ label: "Situation", cue: "TA role, 25 students a week" }]);
+  assert.deepEqual(out.questions[0].keywords, ["written and verbal communication"]);
 });
 
 test("questions: input that isn't a resume is reported, not turned into questions", async () => {

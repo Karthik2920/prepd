@@ -61,6 +61,19 @@ export function mockQuestions({ resume, jd, type, count }) {
       testing: `(Mock) Whether you can back up "${short(jdLine, 50)}" with real examples.`,
       jd_link: jdLine,
       evidence: [resumeLine],
+      outline: kind === "behavioral"
+        ? [
+            { label: "Situation", cue: short(resumeLine, 60) },
+            { label: "Task", cue: "what you were asked to do" },
+            { label: "Action", cue: "the steps you took yourself" },
+            { label: "Result", cue: "your result, e.g. time saved" },
+          ]
+        : [
+            { label: "Approach", cue: "how you'd tackle it, step by step" },
+            { label: "Example", cue: short(resumeLine, 60) },
+            { label: "Trade-off", cue: "one choice you'd weigh and why" },
+          ],
+      keywords: [jdLine.split(/\s+/).slice(0, 3).join(" ")],
     };
   });
   const title = String(jd).split("\n").map((l) => l.trim()).find(Boolean) || "";
