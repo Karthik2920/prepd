@@ -258,6 +258,10 @@ function runSmokeTest(win) {
         await js(`document.querySelector("#iv-right").click(); 1`);
         await waitFor(() => js(`!document.querySelector("#iv-follow").hidden`));
         await js(`document.querySelector("#iv-left").click(); 1`); // skip the follow-up this time
+        await waitFor(() => js(`!document.querySelector("#iv-feedback-view").hidden && document.querySelector(".delivery") !== null`));
+        console.log("SMOKE delivery:", await js(`[...document.querySelectorAll(".dchip")].map(c => c.textContent).join(" | ") + " || notes: " + [...document.querySelectorAll(".delivery li")].map(l => l.textContent).join(" / ")`));
+        await new Promise((r) => setTimeout(r, 1000));
+        await shot("10b-interview-delivery-light");
       } else {
         await js(`{ const a = document.querySelector("#iv-answer"); a.value = ${JSON.stringify(answer + " It took two days and I shipped the fix with a test.")}; a.dispatchEvent(new Event("input")); document.querySelector("#iv-right").click(); } 1`);
         await waitFor(() => js(`!document.querySelector("#iv-follow").hidden`));

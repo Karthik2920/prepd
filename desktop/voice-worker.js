@@ -2,6 +2,7 @@
 // into text never freezes the app. Messages in: load, transcribe. Messages out: progress,
 // ready, result, error.
 import { loadWhisper, transcribe } from "../engine/voice/whisper.js";
+import { analyzeDelivery, deliveryNotes } from "../engine/voice/delivery.js";
 
 const port = process.parentPort;
 const cacheDir = process.env.PREPD_MODEL_DIR;
@@ -23,7 +24,13 @@ port.on("message", async ({ data }) => {
       port.postMessage({ type: "ready" });
     } else if (data.type === "transcribe") {
       const text = await transcribe(data.audio, { cacheDir, onProgress });
-      port.postMessage({ type: "result", id: data.id, text });
+      // How it sounded: pace, pauses, fillers, hedging, pitch. Measured here, off the main thread.
+      let delivery = null;
+      try {
+        delivery = analyzeDelivery(data.audio, text);
+        delivery.notes = deliveryNotes(delivery);
+      } catch { /* the words still count even if the measuring fails */ }
+      port.postMessage({ type: "result", id: data.id, text, delivery });
     }
   } catch (err) {
     port.postMessage({ type: "error", id: data.id, code: err.code || "failed", message: err.code ? err.message : "Voice isn't working right now. Check your internet connection the first time, then try again.", detail: String(err.message) });

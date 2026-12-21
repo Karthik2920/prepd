@@ -360,7 +360,7 @@ async function useJob() {
 }
 
 // ---------- page 4: mock interview ----------
-const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], probe: true, stage: "answer", hideHints: false, sessionId: "", date: 0, finished: false };
+const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], probe: true, stage: "answer", hideHints: false, sessionId: "", date: 0, finished: false };
 const RUBRIC = [
   ["relevance", "Answers the question"],
   ["structure", "Structure (STAR)"],
@@ -414,7 +414,7 @@ async function startInterview() {
   try {
     const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, provider });
     if (!out.input_ok) return setStatus("#iv-setup-status", out.input_problem, true);
-    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], followUps: [], sessionId: newId(), date: Date.now(), finished: false });
+    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], followUps: [], delivery: [], sessionId: newId(), date: Date.now(), finished: false });
     saveSoon();
     stop();
     ivShow("question", "forward", renderQuestion);
@@ -566,6 +566,48 @@ async function giveFeedback(ctx, label) {
   }
 }
 
+// Several recordings for one question (answer, follow-up reply, re-records) combine into one picture.
+function combinedDelivery(list) {
+  if (!list?.length) return null;
+  if (list.length === 1) return { ...list[0], notes: list[0].notes || [] }; // one recording: its own numbers, so chips and notes agree
+  const add = (a, b) => { const o = { ...a }; for (const [k, v] of Object.entries(b || {})) o[k] = (o[k] || 0) + v; return o; };
+  const words = list.reduce((n, d) => n + d.words, 0);
+  const speaking = list.reduce((n, d) => n + d.speakingSeconds, 0);
+  const wpm = Math.round((words / Math.max(speaking, 0.5)) * 60);
+  const fillers = list.reduce((o, d) => add(o, d.fillers), {});
+  const hedges = list.reduce((o, d) => add(o, d.hedges), {});
+  return {
+    words, wpm, speakingSeconds: speaking,
+    pace: words < 8 ? "unknown" : wpm < 110 ? "slow" : wpm > 175 ? "fast" : "good",
+    pauses: list.flatMap((d) => d.pauses), fillers, hedges,
+    fillerCount: Object.values(fillers).reduce((a, b) => a + b, 0), hedgeCount: Object.values(hedges).reduce((a, b) => a + b, 0),
+    flat: list.some((d) => d.flat), trailingOff: list.some((d) => d.trailingOff),
+    notes: [...new Set(list.flatMap((d) => d.notes || []))],
+  };
+}
+
+function renderDelivery(d) {
+  const box = el("div", "delivery");
+  box.append(el("h3", "", "How you sounded"));
+  const chip = (text, good) => el("span", `dchip${good ? " good" : ""}`, text);
+  const chips = el("div", "dchips");
+  chips.append(
+    chip(d.pace === "unknown" ? "Too short to judge pace" : `${d.wpm} words/min · ${d.pace === "good" ? "good pace" : d.pace}`, d.pace === "good"),
+    chip(d.pauses.length ? `${d.pauses.length} long ${d.pauses.length === 1 ? "pause" : "pauses"}` : "No long pauses", !d.pauses.length),
+    chip(d.fillerCount ? `Fillers: ${Object.entries(d.fillers).map(([w, n]) => `${w} ×${n}`).join(", ")}` : "No filler words", !d.fillerCount),
+    chip(d.hedgeCount ? `Hedging: ${Object.entries(d.hedges).map(([w, n]) => `“${w}” ×${n}`).join(", ")}` : "No hedging", !d.hedgeCount),
+    chip(d.flat ? "Voice: quite flat" : "Voice: varied", !d.flat),
+  );
+  box.append(chips);
+  if (d.notes.length) {
+    const ul = el("ul");
+    for (const n of d.notes) ul.append(el("li", "", n));
+    box.append(ul);
+  }
+  box.append(el("p", "dim small", "Measured from your voice on this Mac. “Um” and “uh” can be under-counted."));
+  return box;
+}
+
 // The improved answer, with every [placeholder] highlighted. Built from text nodes: no HTML from the AI.
 function withPlaceholders(text) {
   return String(text).split(/(\[[^\]]+\])/).filter(Boolean).map((part) => (/^\[[^\]]+\]$/.test(part) ? el("mark", "ph", part.slice(1, -1)) : document.createTextNode(part)));
@@ -607,6 +649,9 @@ function renderFeedback(fb) {
   };
   list("What worked", fb.strengths);
   list("What to add", fb.gaps);
+  const spoken = combinedDelivery(iv.delivery[iv.i]);
+  $("#iv-delivery").replaceChildren(...(spoken ? [renderDelivery(spoken)] : []));
+  $("#iv-delivery").hidden = !spoken;
 
   $("#iv-improved").replaceChildren(...withPlaceholders(fb.improved_answer));
   const warn = $("#iv-warn");
@@ -640,6 +685,7 @@ function ivLeft() {
     return;
   }
   if (action === "retry") {
+    iv.delivery[iv.i] = []; // a fresh attempt is measured fresh
     const back = () => { $("#iv-feedback-view").hidden = true; $("#iv-answer-view").hidden = false; renderQuestion(); };
     transition(back);
     return;
@@ -670,9 +716,10 @@ const MAX_REC_SECONDS = 5 * 60;
 // Each place you can speak: its buttons, recorder strip, text box and status line.
 const VOICE_UI = {
   iv: { speak: "#iv-speak", box: "#iv-recorder", time: "#iv-rec-time", wave: "#iv-wave", note: "#iv-rec-note", stop: "#iv-stop", area: "#iv-answer", status: "#iv-status",
-    done: (n) => `Added ${n} words from your voice. Edit anything you like before getting feedback.`, after: () => updateWords() },
+    done: (n, d) => `Added ${n} words from your voice${d && d.pace !== "unknown" ? ` · ${d.wpm} words a minute${d.fillerCount ? ` · ${d.fillerCount} filler ${d.fillerCount === 1 ? "word" : "words"}` : ""}` : ""}. Edit anything before getting feedback.`,
+    record: (d) => { if (d) (iv.delivery[iv.i] ||= []).push(d); }, after: () => updateWords() },
   chat: { speak: "#chat-speak", box: "#chat-recorder", time: "#chat-rec-time", wave: "#chat-wave", note: "#chat-rec-note", stop: "#chat-stop", area: "#chat-input", status: "#chat-status",
-    done: () => "Check the text, then press Send.", after: () => chatInputChanged() },
+    done: () => "Check the text, then press Send.", record: () => {}, after: () => chatInputChanged() },
 };
 
 async function startRecording(where) {
@@ -799,10 +846,11 @@ async function stopRecording() {
   $(ui.stop).disabled = true;
   $(ui.note).textContent = rec.voice === "downloading" ? "Getting voice ready (one-time download)…" : "Turning your words into text…";
   try {
-    const { text } = await call("transcribe", { audio });
+    const { text, delivery } = await call("transcribe", { audio });
+    ui.record(delivery);
     const area = $(ui.area);
     area.value = area.value.trim() ? `${area.value.trim()} ${text}` : text;
-    setStatus(ui.status, ui.done(text.split(/\s+/).filter(Boolean).length));
+    setStatus(ui.status, ui.done(text.split(/\s+/).filter(Boolean).length, delivery));
     area.focus();
     area.setSelectionRange(area.value.length, area.value.length);
   } catch (err) {
@@ -896,6 +944,8 @@ function reportText() {
     if (!fb) { lines.push("Skipped.", ""); return; }
     const fu = iv.followUps[n];
     if (fu?.answer) lines.push(`Follow-up: ${fu.question}`, `Your reply: ${fu.answer}`);
+    const spoken = combinedDelivery(iv.delivery[n]);
+    if (spoken) lines.push(`Delivery: ${spoken.wpm} words/min, ${spoken.pauses.length} long pauses, ${spoken.fillerCount} fillers, ${spoken.hedgeCount} hedges${spoken.flat ? ", voice quite flat" : ""}`, ...spoken.notes.map((n) => `- ${n}`));
     lines.push(`Score: ${fb.average.toFixed(1)} / 5 (${RUBRIC.map(([k, name]) => `${name} ${fb.scores[k]}`).join(", ")})`, `Verdict: ${fb.verdict}`);
     if (fb.gaps.length) lines.push(`To add: ${fb.gaps.join("; ")}`);
     lines.push("Stronger answer:", fb.improved_answer, "");
@@ -1157,7 +1207,7 @@ function capture() {
   if (!job) return;
   Object.assign(job, { jd, title: firstLine(jd), company: companyOf(jd), source: state.jobSource || null, updatedAt: Date.now(), fit: state.fit, fitKey: state.fitKey });
   if (iv.questions.length && iv.sessionId) {
-    const record = { id: iv.sessionId, date: iv.date, type: iv.type, count: iv.questions.length, role: iv.role, questions: iv.questions, answers: iv.answers, feedback: iv.feedback, followUps: iv.followUps, finished: Boolean(iv.finished) };
+    const record = { id: iv.sessionId, date: iv.date, type: iv.type, count: iv.questions.length, role: iv.role, questions: iv.questions, answers: iv.answers, feedback: iv.feedback, followUps: iv.followUps, delivery: iv.delivery, finished: Boolean(iv.finished) };
     const at = job.interviews.findIndex((x) => x.id === iv.sessionId);
     if (at >= 0) job.interviews[at] = record; else job.interviews.push(record);
   }
@@ -1313,7 +1363,7 @@ function renderHistory() {
     const when = new Date(x.date || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     b.append(el("span", "hist-date", when), el("span", "hist-what", `${x.type[0]?.toUpperCase() || ""}${x.type.slice(1)} · ${scores.length} of ${x.questions.length} answered`), el("span", "score-chip", avg.toFixed(1)));
     b.addEventListener("click", () => {
-      Object.assign(iv, { questions: x.questions, answers: x.answers, feedback: x.feedback, followUps: x.followUps || [], role: x.role, type: x.type, i: x.questions.length - 1, sessionId: x.id, date: x.date, finished: true });
+      Object.assign(iv, { questions: x.questions, answers: x.answers, feedback: x.feedback, followUps: x.followUps || [], delivery: x.delivery || [], role: x.role, type: x.type, i: x.questions.length - 1, sessionId: x.id, date: x.date, finished: true });
       ivShow("summary", "forward", renderSummary);
     });
     return b;

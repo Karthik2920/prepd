@@ -30,7 +30,7 @@ function start() {
       const job = waiting.get(msg.id);
       if (!job) return;
       waiting.delete(msg.id);
-      if (msg.type === "result") { ready = true; job.resolve({ text: msg.text }); }
+      if (msg.type === "result") { ready = true; job.resolve({ text: msg.text, delivery: msg.delivery || null }); }
       else { console.error("[voice]", msg.detail); job.reject(new AiError(msg.code, msg.message)); }
     }
     if (msg.type === "error" && !msg.id) notify({ state: "error", message: msg.message });

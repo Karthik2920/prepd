@@ -80,7 +80,7 @@ The app detects which CLIs are installed and signed in, and shows a setup guide 
    - 9c. ✅ GSAP motion on every page
 10. ✅ Saving: resume, jobs, interviews and chats kept on this Mac; several jobs, one workspace each
 11. ✅ Follow-up questions (the interviewer probes your answer)
-12. Delivery feedback on spoken answers: pace, fillers, pauses, hedging, then energy and pitch
+12. ✅ Delivery feedback on spoken answers: pace, fillers, pauses, hedging, then energy and pitch
 13. Progress over time; answer timer; story bank (STAR stories mapped to questions)
 14. Better scoring (seniority level, credibility, stands-out) and one targeted drill per answer;
     summary compared with last time; Fit: ATS keyword check in code + grounded bullet rewrites

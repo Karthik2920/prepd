@@ -49,6 +49,7 @@ function normalizeInterview(iv) {
     answers: list(iv.answers, 12).map((a) => str(a, STORE_LIMITS.message)),
     feedback: plain(list(iv.feedback, 12), 120_000) || [],
     followUps: list(iv.followUps, 12).map((f) => (f && typeof f === "object" ? { question: str(f.question, 400), about: str(f.about, 400), answer: str(f.answer, STORE_LIMITS.message) } : null)),
+    delivery: plain(list(iv.delivery, 12), 60_000) || [],
     finished: iv.finished === true,
   };
 }
