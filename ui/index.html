@@ -7,143 +7,141 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Prepd</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
 </head>
 <body>
+  <canvas id="glow" aria-hidden="true"></canvas>
+  <div class="grid-bg" aria-hidden="true"></div>
   <header class="bar">
     <div class="bar-in">
       <span class="brand">
-        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="7" fill="#5856d6"/><path d="M8 17.5V6.5h4.6a3.4 3.4 0 0 1 0 6.8H8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="mark-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9a4d"/><stop offset="1" stop-color="#ff5a1f"/></linearGradient></defs><rect width="24" height="24" rx="7" fill="url(#mark-g)"/><path d="M8 17.5V6.5h4.6a3.4 3.4 0 0 1 0 6.8H8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Prepd
       </span>
       <nav class="links" aria-label="Pages">
         <span class="thumb" aria-hidden="true"></span>
-        <button type="button" data-go="resume" aria-current="page">Resume</button>
-        <button type="button" data-go="job">Job</button>
-        <button type="button" data-go="fit" disabled title="Add your resume and the job first">Fit</button>
+        <button type="button" data-go="setup" aria-current="page">Setup</button>
         <button type="button" data-go="interview" disabled title="Add your resume and the job first">Interview</button>
         <button type="button" data-go="chat">Chat</button>
+        <button type="button" data-go="fit" disabled title="Add your resume and the job first">Fit</button>
       </nav>
-      <label class="model">
+      <div class="bar-end">
+      <button type="button" class="theme" id="theme"></button>
+      <button type="button" class="model" id="model-pill" title="Change the AI">
         <span class="dot" id="model-dot" aria-hidden="true"></span>
-        <span class="sr-only">AI model</span>
-        <select id="provider"><option>Checking…</option></select>
-      </label>
+        <span id="model-name">Checking…</span>
+      </button>
+      </div>
+      <select id="provider" hidden aria-hidden="true" tabindex="-1"><option>Checking…</option></select>
     </div>
   </header>
 
   <main id="main">
-    <!-- ================= Page 1: Resume ================= -->
-    <section class="page" id="page-resume" aria-labelledby="resume-title">
-      <div class="page-head">
-        <p class="kicker">Step 1 of 2</p>
-        <h1 id="resume-title" tabindex="-1">Your resume.<br><span class="soft">Upload it, or paste it.</span></h1>
+    <!-- ================= Setup: resume, job and the AI, on one page ================= -->
+    <section class="page" id="page-setup" aria-labelledby="setup-title">
+      <div class="page-head hero">
+        <h1 id="setup-title" tabindex="-1">Get ready for <em id="setup-company">your next interview</em>.</h1>
+        <p class="lede">Add your resume and the job. Prepd builds every question from both.</p>
       </div>
 
-      <div class="page-body panel">
+      <div class="page-body setup-cols">
+        <div class="panel input-panel" id="resume-panel">
         <div class="panel-top">
-          <div class="seg" role="group" aria-label="How to add your resume">
-            <span class="thumb" aria-hidden="true"></span>
-            <button type="button" data-resume="upload" aria-pressed="true">Upload</button>
-            <button type="button" data-resume="paste" aria-pressed="false">Paste</button>
-          </div>
-          <p class="meta"><span id="resume-count">0</span> / 12,000 characters</p>
-        </div>
-
-        <div id="resume-upload" class="grow">
-          <div class="drop" id="drop">
-            <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9.5 14.5 12 12l2.5 2.5"/></svg>
-            <p class="drop-title">Drop your resume here</p>
-            <p class="dim">PDF, Word (.docx or .doc) or text. Read on this Mac, never uploaded.</p>
-            <button type="button" class="btn ghost" id="choose">Choose File…</button>
-            <input type="file" id="file" accept=".pdf,.docx,.doc,.txt,.rtf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain" hidden>
-          </div>
-          <div class="file-card" id="file-card" hidden>
-            <svg class="check" aria-hidden="true" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M13 22.5l6 6 12-13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <div class="file-info">
-              <p class="file-name" id="file-name"></p>
-              <p class="dim" id="file-detail"></p>
+            <h2 class="panel-title">Resume</h2>
+            <div class="seg" role="group" aria-label="How to add your resume">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" data-resume="upload" aria-pressed="true">Upload</button>
+              <button type="button" data-resume="paste" aria-pressed="false">Paste</button>
             </div>
-            <div class="file-actions">
-              <button type="button" class="link" id="review">Review text ›</button>
-              <button type="button" class="btn ghost sm" id="replace">Replace…</button>
+            <p class="meta"><span id="resume-count">0</span> / 12,000 characters</p>
+          </div>
+
+          <div id="resume-upload" class="grow">
+            <div class="drop" id="drop">
+              <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9.5 14.5 12 12l2.5 2.5"/></svg>
+              <p class="drop-title">Drop your resume here</p>
+              <p class="dim">PDF, Word (.docx or .doc) or text. Read on this Mac, never uploaded.</p>
+              <button type="button" class="btn ghost" id="choose">Choose File…</button>
+              <input type="file" id="file" accept=".pdf,.docx,.doc,.txt,.rtf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain" hidden>
+            </div>
+            <div class="file-card" id="file-card" hidden>
+              <svg class="check" aria-hidden="true" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M13 22.5l6 6 12-13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <div class="file-info">
+                <p class="file-name" id="file-name"></p>
+                <p class="dim" id="file-detail"></p>
+              </div>
+              <div class="file-actions">
+                <button type="button" class="link" id="review">Review text ›</button>
+                <button type="button" class="btn ghost sm" id="replace">Replace…</button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div id="resume-paste" class="grow" hidden>
-          <label class="sr-only" for="resume">Resume text</label>
-          <textarea id="resume" maxlength="12000" placeholder="Experience, projects, skills, education…" spellcheck="false"></textarea>
+          <div id="resume-paste" class="grow" hidden>
+            <label class="sr-only" for="resume">Resume text</label>
+            <textarea id="resume" maxlength="12000" placeholder="Experience, projects, skills, education…" spellcheck="false"></textarea>
+          </div>
+          <p class="status" id="resume-status" role="status" aria-live="polite"></p>
         </div>
-        <p class="status" id="resume-status" role="status" aria-live="polite"></p>
+        <div class="panel input-panel" id="job-panel">
+        <div class="panel-top">
+            <h2 class="panel-title">Job</h2>
+            <div class="seg" role="group" aria-label="How to add the job">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" data-job="paste" aria-pressed="true">Paste</button>
+              <button type="button" data-job="link" aria-pressed="false">Link</button>
+            </div>
+            <p class="meta"><span id="jd-count">0</span> / 8,000 characters</p>
+          </div>
+
+          <div id="job-link" class="grow" hidden>
+            <form class="link-form" id="link-form">
+              <label for="job-url" class="field-label">Job posting link</label>
+              <div class="link-row">
+                <input type="url" id="job-url" placeholder="https://jobs.company.com/…" autocomplete="off" spellcheck="false">
+                <button type="submit" class="btn" id="fetch">Fetch</button>
+              </div>
+              <p class="dim small">Works with company career pages, Greenhouse, Lever, Ashby and Workday. LinkedIn and other sites that need a sign-in open in Prepd's own browser, so you can sign in and pick the job.</p>
+            </form>
+            <div class="browser-card" id="browser-card" hidden>
+              <span class="browser-icon" id="browser-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+              </span>
+              <div class="browser-text">
+                <p class="browser-title" id="browser-title"></p>
+                <p class="dim small" id="browser-note"></p>
+              </div>
+              <div class="browser-actions">
+                <button type="button" class="link" id="browser-open">Open in Prepd ›</button>
+                <button type="button" class="btn sm" id="browser-use" hidden>Use this job</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="job-paste" class="grow">
+            <p class="source" id="job-source" hidden></p>
+            <label class="sr-only" for="jd">Job description</label>
+            <textarea id="jd" maxlength="8000" placeholder="Title, responsibilities and requirements, as posted." spellcheck="false"></textarea>
+          </div>
+          <p class="status" id="job-status" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="ai" id="ai">
+        <div class="ai-head"><h2>Practice with</h2><button type="button" class="link small-link" id="sample">Try it with a sample resume and job</button></div>
+        <div class="ai-row" id="ai-row" role="radiogroup" aria-label="AI model">
+          <span class="sel-ring" id="sel-ring" aria-hidden="true"></span>
+        </div>
       </div>
 
       <div class="page-foot">
-        <p class="privacy"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>Your resume stays on this Mac. Text goes only to the AI you pick.</p>
-        <div class="ctas">
-          <button type="button" class="link" id="sample">Try with a sample ›</button>
-          <button type="button" class="btn" id="to-job" disabled>Next: the job</button>
-        </div>
+        <p class="also" id="also">
+          <span id="ready-note"></span>
+          <span id="also-links">Or <button type="button" class="link inline" id="go-chat">chat with the coach</button>, or <button type="button" class="link inline" id="analyze">check your fit</button></span>
+        </p>
+        <button type="button" class="btn cta" id="go-interview" disabled>Start mock interview <span class="arrow" aria-hidden="true">→</span></button>
       </div>
-    </section>
-
-    <!-- ================= Page 2: Job ================= -->
-    <section class="page" id="page-job" aria-labelledby="job-title" hidden>
-      <div class="page-head">
-        <p class="kicker">Step 2 of 2</p>
-        <h1 id="job-title" tabindex="-1">The job.<br><span class="soft">Paste it, or paste the link.</span></h1>
-      </div>
-
-      <div class="page-body panel">
-        <div class="panel-top">
-          <div class="seg" role="group" aria-label="How to add the job">
-            <span class="thumb" aria-hidden="true"></span>
-            <button type="button" data-job="paste" aria-pressed="true">Paste</button>
-            <button type="button" data-job="link" aria-pressed="false">Link</button>
-          </div>
-          <p class="meta"><span id="jd-count">0</span> / 8,000 characters</p>
-        </div>
-
-        <div id="job-link" class="grow" hidden>
-          <form class="link-form" id="link-form">
-            <label for="job-url" class="field-label">Job posting link</label>
-            <div class="link-row">
-              <input type="url" id="job-url" placeholder="https://jobs.company.com/…" autocomplete="off" spellcheck="false">
-              <button type="submit" class="btn" id="fetch">Fetch</button>
-            </div>
-            <p class="dim small">Works with company career pages, Greenhouse, Lever, Ashby and Workday. LinkedIn and other sites that need a sign-in open in Prepd's own browser, so you can sign in and pick the job.</p>
-          </form>
-          <div class="browser-card" id="browser-card" hidden>
-            <span class="browser-icon" id="browser-icon" aria-hidden="true">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-            </span>
-            <div class="browser-text">
-              <p class="browser-title" id="browser-title"></p>
-              <p class="dim small" id="browser-note"></p>
-            </div>
-            <div class="browser-actions">
-              <button type="button" class="link" id="browser-open">Open in Prepd ›</button>
-              <button type="button" class="btn sm" id="browser-use" hidden>Use this job</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="job-paste" class="grow">
-          <p class="source" id="job-source" hidden></p>
-          <label class="sr-only" for="jd">Job description</label>
-          <textarea id="jd" maxlength="8000" placeholder="Title, responsibilities and requirements, as posted." spellcheck="false"></textarea>
-        </div>
-        <p class="status" id="job-status" role="status" aria-live="polite"></p>
-      </div>
-
-      <div class="page-foot">
-        <button type="button" class="link" id="back-resume">‹ Back to resume</button>
-        <div class="ctas">
-          <p class="meta" id="ready-note">Then pick any of these, in any order.</p>
-          <button type="button" class="btn ghost" id="go-chat" disabled>Chat with coach</button>
-          <button type="button" class="btn ghost" id="go-interview" disabled>Mock interview</button>
-          <button type="button" class="btn" id="analyze" disabled>Check my fit</button>
-        </div>
-      </div>
+      <p class="privacy"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>Your resume stays on this Mac. Its text goes only to the AI you pick.</p>
     </section>
 
     <!-- ================= Page 3: Fit ================= -->
@@ -419,6 +417,10 @@
     </section>
   </main>
 
+  <script src="vendor/gsap.min.js"></script>
+  <script src="vendor/SplitText.min.js"></script>
+  <script src="glow.js"></script>
+  <script src="motion.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

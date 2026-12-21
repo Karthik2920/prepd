@@ -100,7 +100,7 @@ function createWindow() {
     minHeight: 560,
     title: "Prepd",
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0d0806" : "#fbf6f0",
     // On Mac the window buttons sit inside our own glass top bar, like Apple's apps.
     ...(mac ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 18, y: 18 } } : {}),
     webPreferences: {
@@ -158,7 +158,9 @@ function runSmokeTest(win) {
       const { mkdir } = await import("node:fs/promises");
       await mkdir(dir, { recursive: true });
       await waitFor(() => js(`document.querySelector("#provider option[value=mock]") !== null`));
-      await js(`document.querySelector("#provider").value = "mock"; 1`);
+      await shot("0-setup-empty");
+      // Pick the built-in practice AI the way the page does it: through the hidden select.
+      await js(`{ const p = document.querySelector("#provider"); p.value = "mock"; p.dispatchEvent(new Event("change")); } 1`);
       // Upload the real .docx test file through the page's own file input, like a user would.
       const { readFile } = await import("node:fs/promises");
       const docx = (await readFile(path.join(here, "..", "test", "fixtures", "resume.docx"))).toString("base64");
@@ -177,16 +179,14 @@ function runSmokeTest(win) {
       await waitFor(() => js(`document.querySelector("#jd").value.length > 100`));
       // With a resume and a job in, every feature opens right away, in any order.
       console.log("SMOKE open features:", await js(`["fit", "interview", "chat"].map(p => p + (document.querySelector("[data-go=" + p + "]").disabled ? " locked" : " open")).join(", ")
-        + " | job page: " + ["#go-chat", "#go-interview", "#analyze"].map(s => document.querySelector(s).textContent + (document.querySelector(s).disabled ? " (off)" : "")).join(", ")`));
-      await js(`document.querySelector("[data-go=job]").click(); 1`);
-      await shot("2b-job-ready-light");
-      for (const theme of ["light", "dark"]) {
-        nativeTheme.themeSource = theme;
-        await js(`document.querySelector("[data-go=resume]").click(); 1`);
-        await shot(`1-resume-${theme}`);
-        await js(`document.querySelector("[data-go=job]").click(); document.querySelector("[data-job=link]").click(); 1`);
-        await shot(`2-job-link-${theme}`);
-        await js(`document.querySelector("[data-job=paste]").click(); document.querySelector("#analyze").click(); 1`);
+        + " | setup: " + ["#go-chat", "#go-interview", "#analyze"].map(s => document.querySelector(s).textContent.trim() + (document.querySelector(s).disabled ? " (off)" : "")).join(", ")
+        + " | headline: " + document.querySelector("#setup-title").textContent + " | AI cards: " + [...document.querySelectorAll(".ai-opt")].map(b => b.querySelector("b").textContent + (b.getAttribute("aria-checked") === "true" ? "*" : "")).join(", ")`));
+      await shot("1-setup-ready");
+      await js(`document.querySelector("[data-job=link]").click(); 1`);
+      await shot("2-setup-job-link");
+      await js(`document.querySelector("[data-job=paste]").click(); 1`);
+      for (const theme of ["dark"]) {
+        await js(`document.querySelector("#analyze").click(); 1`);
         await waitFor(() => js(`!document.querySelector("#fit-result").hidden && document.querySelector("#fit-title").textContent.length > 0`));
         await new Promise((r) => setTimeout(r, 1200)); // let the ring and numbers finish
         await shot(`3-fit-overview-${theme}`);
@@ -283,7 +283,7 @@ function runSmokeTest(win) {
       // Optional: PREPD_SMOKE_URL=<job link> also tries the Job page's link flow (and Prepd's browser for LinkedIn).
       if (process.env.PREPD_SMOKE_URL) {
         nativeTheme.themeSource = "light";
-        await js(`document.querySelector("[data-go=job]").click(); document.querySelector("[data-job=link]").click();
+        await js(`document.querySelector("[data-go=setup]").click(); document.querySelector("[data-job=link]").click();
           document.querySelector("#job-url").value = ${JSON.stringify(process.env.PREPD_SMOKE_URL)};
           document.querySelector("#fetch").click(); 1`);
         await new Promise((r) => setTimeout(r, 15000)); // give the site time to load

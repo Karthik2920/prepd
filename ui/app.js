@@ -2,7 +2,7 @@
 // All AI and web text is shown with textContent, never as HTML, so it can't inject markup or scripts.
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
-const state = { page: "resume", fit: null, fitKey: "", fitRunning: false, busy: false };
+const state = { page: "setup", fit: null, fitKey: "", fitRunning: false, busy: false };
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches; // the Mac's "Reduce motion" setting
 
 // Make an element with optional class and text.
@@ -99,7 +99,7 @@ function transition(change) {
   t.ready.catch(() => {});
   return t.finished.catch(() => {});
 }
-const ORDER = ["resume", "job", "fit", "interview", "chat"];
+const ORDER = ["setup", "interview", "chat", "fit"];
 
 function go(page, after) {
   const from = state.page;
@@ -114,7 +114,9 @@ function go(page, after) {
     $("#main").scrollTop = 0;
     placeThumbs();
     focusHeading(`#page-${page}`); // screen readers announce the new page
+    if (page === "setup") requestAnimationFrame(placeRing);
     if (after) after();
+    window.motion?.page(page);
   };
   // Slide forward or back, like turning pages. The browser animates between the two snapshots.
   document.documentElement.dataset.dir = ORDER.indexOf(page) < ORDER.indexOf(from) ? "back" : "forward";
@@ -122,25 +124,105 @@ function go(page, after) {
   else swap();
 }
 
-// ---------- AI model picker ----------
+// ---------- AI model picker: cards on the Setup page ----------
+// The hidden <select id="provider"> stays the single source of truth that the rest of the app reads;
+// the cards and the top-bar pill only show and change it.
+let providerList = [];
+const GLYPH = { claude: "C", codex: "G", mock: "P", gemini: "G" };
+
 async function loadProviders() {
-  let providers = [];
   try {
-    providers = await call("detectProviders");
+    providerList = await call("detectProviders");
   } catch {
-    // leave empty
+    providerList = [];
   }
-  const ready = providers.filter((p) => p.installed && p.signedIn);
+  const ready = providerList.filter((p) => p.installed && p.signedIn);
   $("#provider").replaceChildren(...ready.map((p) => {
-    const opt = el("option", "", p.id === "mock" ? "Mock (no AI)" : p.label);
+    const opt = el("option", "", p.label);
     opt.value = p.id;
     return opt;
   }));
   const real = ready.find((p) => p.id !== "mock"); // prefer a real AI when one is signed in
   if (real) $("#provider").value = real.id;
-  $("#model-dot").classList.toggle("ready", ready.length > 0);
+  renderAiCards();
+  providerChanged();
+}
+
+function renderAiCards() {
+  const real = providerList.filter((p) => p.id !== "mock");
+  // Gemini is planned: show it so people know it's coming, but it can't be picked yet.
+  const cards = [...real, { id: "gemini", label: "Gemini", soon: true }];
+  const row = $("#ai-row");
+  row.querySelectorAll(".ai-opt, .ai-mock").forEach((n) => n.remove());
+  for (const p of cards) {
+    const ok = p.installed && p.signedIn;
+    const b = el("button", `ai-opt${ok ? "" : " off"}`);
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.dataset.ai = p.id;
+    b.disabled = !ok;
+    const text = el("span", "ai-text");
+    const note = p.soon ? "Coming soon" : ok ? `Signed in through ${p.via}` : p.installed ? `Not signed in. ${p.setup}` : `Not set up. ${p.setup}`;
+    text.append(el("b", "", p.label), el("small", "", note));
+    if (!ok && !p.soon) b.title = p.setup;
+    b.append(el("span", "logo", GLYPH[p.id] || p.label[0]), text, el("span", "radio"));
+    b.addEventListener("click", () => pickProvider(p.id));
+    row.append(b);
+  }
+  // Practise without any AI (made-up but realistic answers): useful to try the app first.
+  if (providerList.some((p) => p.id === "mock")) {
+    const m = el("button", "link small-link ai-mock", "Or try it without an AI");
+    m.type = "button";
+    m.addEventListener("click", () => pickProvider("mock"));
+    row.append(m);
+  }
+}
+
+function pickProvider(id) {
+  if (![...$("#provider").options].some((o) => o.value === id)) return;
+  $("#provider").value = id;
+  providerChanged();
+}
+
+// Keep the cards, the pill and everything that depends on the AI in step with the select.
+function providerChanged() {
+  const id = $("#provider").value;
+  const label = $("#provider").selectedOptions[0]?.textContent || "No AI";
+  $("#model-name").textContent = id === "mock" ? "Practice mode" : id ? label : "Pick an AI";
+  $("#model-dot").classList.toggle("ready", Boolean(id));
+  $$(".ai-opt").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ai === id)));
+  $$(".ai-mock").forEach((b) => b.classList.toggle("on", id === "mock"));
+  placeRing();
   update();
   chatInputChanged();
+}
+
+// The selection ring sits over the chosen card (motion.js makes it glide).
+function placeRing() {
+  const ring = $("#sel-ring");
+  const btn = $(".ai-opt[aria-checked=true]");
+  if (!ring || !btn || !btn.offsetParent) { if (ring) ring.style.opacity = "0"; return; }
+  const box = { x: btn.offsetLeft, y: btn.offsetTop, width: btn.offsetWidth, height: btn.offsetHeight };
+  if (window.motion) window.motion.ring(ring, box);
+  else Object.assign(ring.style, { opacity: "1", transform: `translate(${box.x}px, ${box.y}px)`, width: `${box.width}px`, height: `${box.height}px` });
+}
+
+// "Get ready for Northwind Labs." when the job says who it's for.
+function companyOf(jd) {
+  // Look line by line, so a name never runs on into the next line ("Northwind Labs" + "About the role").
+  const NAME = String.raw`([A-Z][\w&.'-]*(?:[ \t]+[A-Z][\w&.'-]*){0,3})`;
+  for (const line of jd.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 4)) {
+    const m = line.match(new RegExp(String.raw`\bat[ \t]+` + NAME)) || line.match(new RegExp("^" + NAME + String.raw`[ \t]+(?:is hiring|careers)`, "i"));
+    if (m) return m[1].replace(/[.,]$/, "");
+  }
+  return "";
+}
+
+function updateHeadline() {
+  const company = companyOf($("#jd").value);
+  const target = $("#setup-company");
+  const text = company || "your next interview";
+  if (target.textContent !== text) target.textContent = text;
 }
 
 // ---------- page 1: resume ----------
@@ -297,6 +379,7 @@ function ivShow(view, dir = "forward", change) {
     $("#main").scrollTop = 0;
     placeThumbs();
     focusHeading("#page-interview");
+    window.motion?.page("interview", $(`#iv-${view}`));
   };
   document.documentElement.dataset.dir = dir;
   transition(swap);
@@ -380,7 +463,11 @@ function updateWords() {
   const text = $("#iv-answer").value;
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   const lower = text.toLowerCase();
-  for (const chip of $$("#iv-keywords span")) chip.classList.toggle("used", lower.includes(chip.textContent.toLowerCase()));
+  for (const chip of $$("#iv-keywords span")) {
+    const used = lower.includes(chip.textContent.toLowerCase());
+    if (used && !chip.classList.contains("used")) window.motion?.pop(chip);
+    chip.classList.toggle("used", used);
+  }
   $("#iv-words").textContent = String(words);
   if ($("#iv-right").dataset.action === "submit") $("#iv-right").disabled = words < 3 || state.busy;
 }
@@ -400,7 +487,7 @@ async function submitAnswer() {
     const fb = await call("getFeedback", { resume: $("#resume").value, jd: $("#jd").value, question: q.question, answer, provider });
     iv.feedback[iv.i] = fb;
     stop();
-    const reveal = () => { renderFeedback(fb); $("#iv-answer-view").hidden = true; $("#iv-feedback-view").hidden = false; };
+    const reveal = () => { renderFeedback(fb); $("#iv-answer-view").hidden = true; $("#iv-feedback-view").hidden = false; window.motion?.page("interview", $("#iv-feedback-view")); window.motion?.flare(); };
     transition(reveal);
   } catch (err) {
     setStatus("#iv-status", err.message, true);
@@ -712,6 +799,7 @@ function renderSummary() {
     return li;
   }));
   play($("#iv-sum-list").parentElement);
+  window.motion?.flare();
   requestAnimationFrame(() => $$("#iv-summary [data-count]").forEach(countUp));
 }
 
@@ -943,12 +1031,13 @@ function update() {
   $("#jd-count").textContent = $("#jd").value.length.toLocaleString("en-US");
   const hasResume = Boolean($("#resume").value.trim());
   const hasJob = Boolean($("#jd").value.trim());
-  $("#to-job").disabled = !hasResume;
   // Once both are in, every feature is open, in any order.
   const ready = hasResume && hasJob;
   for (const sel of ["[data-go=fit]", "[data-go=interview]", "#analyze", "#go-interview", "#go-chat"]) $(sel).disabled = !ready;
   for (const sel of ["[data-go=fit]", "[data-go=interview]"]) $(sel).title = ready ? "" : "Add your resume and the job first";
-  $("#ready-note").textContent = ready ? "" : "Add the job to open Fit, Interview and Chat.";
+  $("#ready-note").textContent = ready ? "" : !hasResume && !hasJob ? "Add your resume and the job to start." : !hasResume ? "Add your resume to start." : "Add the job to start.";
+  $("#also-links").hidden = !ready;
+  updateHeadline();
   if (state.page === "fit") $("#fit-stale").hidden = !state.fit || state.fitKey === fitKey();
 }
 
@@ -1008,7 +1097,7 @@ async function runFit() {
     if (chat.messages.length === 0) renderStarters(); // the chat's starters can use the gaps now
     // Only reveal it if you're still on the Fit page: finishing never pulls you away from another page.
     if (state.page !== "fit") return;
-    const reveal = () => { fitView("result"); showTab("overview"); placeThumbs(); focusHeading("#page-fit"); };
+    const reveal = () => { fitView("result"); showTab("overview"); placeThumbs(); focusHeading("#page-fit"); window.motion?.page("fit"); window.motion?.flare(); };
     document.documentElement.dataset.dir = "forward";
     transition(reveal).then(() => $$("#page-fit [data-count]").forEach(countUp));
   } catch (err) {
@@ -1036,7 +1125,9 @@ function think(title, note, boxSel = "#thinking", steps = STEPS) {
   };
   show();
   const timer = setInterval(show, 2800);
-  return () => { clearInterval(timer); box.hidden = true; };
+  window.motion?.thinking(true);
+  let stopped = false;
+  return () => { if (stopped) return; stopped = true; clearInterval(timer); box.hidden = true; window.motion?.thinking(false); };
 }
 
 const firstLine = (text) => (text.split("\n").map((l) => l.trim()).find(Boolean) || "").slice(0, 90);
@@ -1097,9 +1188,9 @@ function renderFit() {
   };
   const counts = el("div", "counts");
   counts.append(
-    stat(f.counts.met, "met, with proof", "#32d74b"),
-    stat(f.counts.partial, "partly shown", "#ffb340"),
-    stat(f.counts.missing, "missing", "#ff6961"),
+    stat(f.counts.met, "met, with proof", "#8fe0a8"),
+    stat(f.counts.partial, "partly shown", "#ffcf7a"),
+    stat(f.counts.missing, "missing", "#ff8a80"),
   );
   $("#fit-stats").replaceChildren(ring(f.match_score ?? 0, `of ${f.requirements.length} requirements`), counts);
 
@@ -1174,7 +1265,7 @@ function ring(score, caption, centre = `${score}%`, under = "match") {
   const defs = document.createElementNS(ns, "defs");
   const grad = document.createElementNS(ns, "linearGradient");
   grad.id = `ring-grad-${++ringCount}`; // unique: a gradient inside a hidden page isn't drawn
-  for (const [offset, color] of [["0%", "#5e5ce6"], ["100%", "#ff375f"]]) {
+  for (const [offset, color] of [["0%", "#ff5a1f"], ["100%", "#ffb27a"]]) {
     const stop = document.createElementNS(ns, "stop");
     stop.setAttribute("offset", offset);
     stop.setAttribute("stop-color", color);
@@ -1191,7 +1282,7 @@ function ring(score, caption, centre = `${score}%`, under = "match") {
   val.setAttribute("stroke-dasharray", `${full} ${full}`);
   val.style.setProperty("--full", String(full));
   val.style.setProperty("--off", String(full * (1 - Math.max(0, Math.min(100, score)) / 100)));
-  svg.append(defs, circle("", "rgba(94, 92, 230, 0.24)"), val);
+  svg.append(defs, circle("", "rgba(255, 140, 60, 0.16)"), val);
   const label = el("div");
   label.append(el("b", "", centre), el("span", "", under));
   wrap.append(svg, label);
@@ -1233,21 +1324,21 @@ $("#review").addEventListener("click", () => { choose("data-resume", "paste", re
 
 $("#resume").addEventListener("input", update);
 $("#jd").addEventListener("input", () => { $("#job-source").hidden = true; update(); });
-$("#provider").addEventListener("change", () => { update(); chatInputChanged(); });
+$("#provider").addEventListener("change", providerChanged);
 $("#link-form").addEventListener("submit", (e) => { $("#browser-card").classList.remove("done"); fetchJob(e); });
 $("#browser-open").addEventListener("click", () => openBrowser());
 $("#browser-use").addEventListener("click", useJob);
 window.prepd.onJobPage(onJobPage);
 $("#sample").addEventListener("click", () => loadSample().catch((e) => setStatus("#resume-status", e.message, true)));
-$("#to-job").addEventListener("click", () => go("job"));
-$("#back-resume").addEventListener("click", () => go("resume"));
 $("#analyze").addEventListener("click", () => openFit({ recheck: true }));
 $("#go-interview").addEventListener("click", openInterview);
 $("#go-chat").addEventListener("click", openChat);
 $("#fit-run").addEventListener("click", runFit);
 $("#fit-recheck").addEventListener("click", () => { fitView("empty"); runFit(); });
 $("#fit-chat").addEventListener("click", openChat);
-$("#edit").addEventListener("click", () => go("resume"));
+$("#edit").addEventListener("click", () => go("setup"));
+$("#model-pill").addEventListener("click", () => go("setup", () => { const b = $(".ai-opt[aria-checked=true]") || $(".ai-opt"); if (b) b.focus(); }));
+addEventListener("resize", placeRing);
 // Mock interview
 for (const b of $$("[data-ivtype]")) b.addEventListener("click", () => { iv.type = b.dataset.ivtype; ivSetOption("data-ivtype", iv.type); renderSetupNotes(); });
 for (const b of $$("[data-ivcount]")) b.addEventListener("click", () => { iv.count = Number(b.dataset.ivcount); ivSetOption("data-ivcount", iv.count); renderSetupNotes(); });

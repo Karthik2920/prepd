@@ -74,7 +74,21 @@ The app detects which CLIs are installed and signed in, and shows a setup guide 
 6. ✅ UI: Resume, Job and Fit pages: file upload (PDF, Word), job links, tabs, animations
 7. ✅ UI: Mock Interview, one question per page: setup, STAR cue hints (show/hide), voice answers (on-device Whisper), scored feedback, highlighted placeholders, summary, copy report
 8. ✅ UI: Chat
-9. Built-in fallback server (Vercel) with rate limits
-10. Packaging: installers, icons, signing, auto-update, GitHub Releases, README
+9. Ember redesign: one Setup page (resume + job + AI cards), nav Setup → Interview → Chat → Fit
+   - 9a. ✅ Structure and dark Ember look (glow canvas, frosted panels)
+   - 9b. ✅ Light "dawn" mode + follow the Mac setting + toggle
+   - 9c. ✅ GSAP motion on every page
+10. Saving: resume, jobs, interviews and chats kept on this Mac; several jobs, one workspace each
+11. Follow-up questions (the interviewer probes your answer)
+12. Delivery feedback on spoken answers: pace, fillers, pauses, hedging, then energy and pitch
+13. Progress over time; answer timer; story bank (STAR stories mapped to questions)
+14. Better scoring (seniority level, credibility, stands-out) and one targeted drill per answer;
+    summary compared with last time; Fit: ATS keyword check in code + grounded bullet rewrites
+15. More interview types: company style, recruiter screen, salary negotiation, "Tell me about yourself"
+    builder, questions to ask them, "Defend your resume"; debrief after a real interview
+16. Export report (PDF/Markdown); spoken questions + mic check (Practice Room, v1.5)
+17. Free fallback: local AI through Ollama (decide vs. a hosted Gemini server)
+18. Packaging: installers, icons, signing, auto-update, GitHub Releases, README
+19. v2: technical rounds (code runner, design whiteboard, AI-assisted coding), scenario rounds, camera feedback, Learn
 
 Then v1.5 (Practice Room, voice) and v2 (camera, Learn), each planned in steps when we get there.
