@@ -84,7 +84,7 @@ The app detects which CLIs are installed and signed in, and shows a setup guide 
 13. ✅ Progress over time; answer timer; story bank (STAR stories mapped to questions)
 14. ✅ Better scoring (seniority level, credibility, stands-out) and one targeted drill per answer;
     summary compared with last time; Fit: ATS keyword check in code + grounded bullet rewrites
-15. More interview types: company style, recruiter screen, salary negotiation, "Tell me about yourself"
+15. ✅ More interview types: company style, recruiter screen, salary negotiation, "Tell me about yourself"
     builder, questions to ask them, "Defend your resume"; debrief after a real interview
 16. Export report (PDF/Markdown); spoken questions + mic check (Practice Room, v1.5)
 17. Free fallback: local AI through Ollama (decide vs. a hosted Gemini server)

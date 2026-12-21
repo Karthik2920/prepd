@@ -809,3 +809,15 @@ kbd { font: 12px var(--mono); padding: 2px 7px; border-radius: 6px; border: 1px 
 .rw-old { color: var(--mute); font-size: 14px; text-decoration: line-through; text-decoration-color: rgba(var(--t), 0.3); }
 .rw-new { font-size: 15.5px; line-height: 1.55; }
 .rw-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+/* ---------- more interview types, debrief, prep tools ---------- */
+.seg-more { margin-top: 8px; }
+.debrief-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 16px; }
+.debrief-form { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.debrief-form textarea { min-height: 120px; }
+.debrief-form textarea.short { flex: 0 0 auto; min-height: 70px; }
+.debrief-list { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.debrief-row { background: var(--card); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.debrief-row ol { margin: 0; padding-left: 18px; font-size: 14px; color: var(--ink-2); }
+.kit { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 860px) { .debrief-grid { grid-template-columns: minmax(0, 1fr); } }

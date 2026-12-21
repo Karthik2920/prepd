@@ -45,16 +45,24 @@ export const LEVELS = {
   senior: "a senior candidate (6+ years): expect scope beyond their own work, influence on others, ambiguity handled and trade-offs explained",
 };
 
-export function questionsPrompt({ resume, jd, type, count, level = "entry" }) {
-  const mix =
-    type === "behavioral" ? "All questions must be behavioral." :
-    type === "technical" ? "All questions must be technical." :
-    "Mix behavioral and technical questions, roughly half each.";
+// What each interview type is. "kind" stays behavioral or technical so the rest of the app works the same.
+export const TYPE_BRIEFS = {
+  behavioral: "All questions must be behavioral.",
+  technical: "All questions must be technical.",
+  mixed: "Mix behavioral and technical questions, roughly half each.",
+  recruiter: "This is a recruiter phone screen, not a technical round: a walk-through of their background, why this role and company, what they are looking for next, logistics and expectations. Use kind \"behavioral\".",
+  resume: "This is a resume deep-dive (\"defend your resume\"): each question digs into ONE specific line of the resume, quoted in evidence, probing what they personally did, how, why, the trade-offs and the result. Cover different lines. Use kind \"behavioral\" for experience lines and \"technical\" for skills.",
+  negotiation: "This is a salary negotiation role-play after an offer. Each question is the recruiter's next line, in order: asking for expectations, presenting an offer below them, pushing back, asking for a decision. Never state salary figures: say \"our offer\" or use a placeholder like [the offer]. The outline cues coach negotiation moves (anchor with market research, justify with value, ask about total compensation, stay warm and collaborative), never exact numbers. Use kind \"behavioral\".",
+};
+
+export function questionsPrompt({ resume, jd, type, count, level = "entry", companyStyle = "" }) {
+  const mix = TYPE_BRIEFS[type] || TYPE_BRIEFS.mixed;
+  const style = companyStyle ? ` The company is ${companyStyle}: if it is widely known for a public interview format (for example Amazon's Leadership Principles), reflect that format. Never invent internal facts about the company.` : "";
   return `${fence("resume", resume)}
 
 ${fence("job_description", jd)}
 
-Write exactly ${count} interview questions for ${LEVELS[level] || LEVELS.entry}. ${mix}`;
+Write exactly ${count} interview questions for ${LEVELS[level] || LEVELS.entry}. ${mix}${style}`;
 }
 
 export const QUESTIONS_SCHEMA = {
@@ -120,7 +128,13 @@ If a <follow_up> question and <follow_up_answer> are given, the interviewer prob
 Score the whole exchange together: the follow-up answer can fill gaps in the first answer. Facts from the
 <follow_up_answer> count as the candidate's own facts, and the improved answer may use them.`;
 
-export function feedbackPrompt({ resume, jd, question, answer, followUp = "", followAnswer = "", level = "entry" }) {
+// Extra judging notes for interview types where "a good answer" means something different.
+export const TYPE_JUDGING = {
+  negotiation: "This answer is part of a salary negotiation role-play. Judge it as negotiation: anchoring with research rather than a guess, justifying with value, asking about the whole package, staying warm and collaborative, not accepting the first offer on the spot. Never suggest specific salary figures the candidate did not give; use placeholders like [your researched range].",
+  recruiter: "This is a recruiter screen. Judge clarity, motivation for this role, a concise background story and professional tone more than technical depth.",
+};
+
+export function feedbackPrompt({ resume, jd, question, answer, followUp = "", followAnswer = "", level = "entry", type = "" }) {
   const probe = followUp && followAnswer ? `\n\n${fence("follow_up", followUp)}\n\n${fence("follow_up_answer", followAnswer)}` : "";
   return `${fence("resume", resume)}
 
@@ -130,7 +144,7 @@ ${fence("question", question)}
 
 ${fence("answer", answer)}${probe}
 
-<level>${LEVELS[level] || LEVELS.entry}</level>`;
+<level>${LEVELS[level] || LEVELS.entry}</level>${TYPE_JUDGING[type] ? `\n\n${TYPE_JUDGING[type]}` : ""}`;
 }
 
 // ---------- Follow-up: the interviewer probes the answer ----------
@@ -306,4 +320,50 @@ export const BULLETS_SCHEMA = {
     },
   },
   required: ["rewrites"],
+};
+
+// ---------- "Tell me about yourself" ----------
+export const PITCH_SYSTEM = `You help a candidate write their answer to "Tell me about yourself" for this job.
+${DATA_RULE}
+
+Write pitch: 120-180 words in the first person, spoken style, three short parts:
+present (who they are now and what they do), past (one or two experiences from the resume that matter most for this job),
+future (why this role, tied to the job description). End with a natural handover, not a question.
+Use ONLY facts from the <resume>. Never invent employers, titles, tools or numbers. Where a strong pitch needs a detail
+you do not have, use a bracketed placeholder like [what draws you to this company].
+used_evidence: the resume lines the pitch relies on, copied word for word.`;
+
+export function pitchPrompt({ resume, jd }) {
+  return `${fence("resume", resume)}
+
+${fence("job_description", jd)}`;
+}
+
+export const PITCH_SCHEMA = {
+  type: "object",
+  properties: { pitch: { type: "string" }, used_evidence: { type: "array", items: { type: "string" } } },
+  required: ["pitch", "used_evidence"],
+};
+
+// ---------- Questions to ask the interviewer ----------
+export const ASK_SYSTEM = `You help a candidate prepare thoughtful questions to ask at the end of an interview for this job.
+${DATA_RULE}
+
+Write 4-6 questions that show genuine interest and insight: about the work, the team, how success is measured, challenges, growth.
+Each must be tied to something specific in the <job_description>. Avoid questions answered by the job description itself,
+and avoid salary or perks.
+- question: what to ask, in natural spoken words.
+- about: the line of the job description it builds on, copied word for word (3-15 words).
+- why: what asking it shows about the candidate, in a few words.`;
+
+export function askPrompt({ jd }) {
+  return fence("job_description", jd);
+}
+
+export const ASK_SCHEMA = {
+  type: "object",
+  properties: {
+    questions: { type: "array", maxItems: 6, items: { type: "object", properties: { question: { type: "string" }, about: { type: "string" }, why: { type: "string" } }, required: ["question", "about", "why"] } },
+  },
+  required: ["questions"],
 };

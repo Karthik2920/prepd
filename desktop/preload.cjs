@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld("prepd", {
   getFeedback: call("getFeedback"),
   followUp: call("followUp"),
   rewriteBullets: call("rewriteBullets"),
+  buildPitch: call("buildPitch"),
+  questionsToAsk: call("questionsToAsk"),
   atsCheck: call("atsCheck"),
   chat: call("chat"),
   loadData: call("loadData"),

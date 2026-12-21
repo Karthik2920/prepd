@@ -6,7 +6,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { detectProviders } from "../engine/ai.js";
-import { analyzeFit, generateQuestions, followUp, getFeedback, rewriteBullets, chat } from "../engine/coach.js";
+import { analyzeFit, generateQuestions, followUp, getFeedback, rewriteBullets, buildPitch, questionsToAsk, chat } from "../engine/coach.js";
 import { atsCheck } from "../engine/ats.js";
 import { SAMPLE_RESUME, SAMPLE_JD } from "../engine/sample.js";
 import { extractResumeText } from "../engine/extract/resume-file.js";
@@ -57,6 +57,8 @@ const API = {
   followUp,
   getFeedback,
   rewriteBullets,
+  buildPitch,
+  questionsToAsk,
   // ATS keyword check: plain code, no AI.
   atsCheck: ({ resume, requirements }) => atsCheck(String(resume || ""), Array.isArray(requirements) ? requirements.slice(0, 20) : []),
   chat,
@@ -344,6 +346,34 @@ function runSmokeTest(win) {
       await new Promise((r) => setTimeout(r, 300));
       await shot("8b-interview-progress-dark");
       nativeTheme.themeSource = "light";
+
+      // More interview types and the company-style switch.
+      await js(`document.querySelector("[data-ivtype=negotiation]").click(); 1`);
+      console.log("SMOKE types:", await js(`document.querySelector("#iv-type-note").textContent + " | style switch: " + (document.querySelector("#iv-style-wrap").hidden ? "hidden" : document.querySelector("#iv-style-label").textContent)`));
+      await shot("8c-interview-types-light");
+      await js(`document.querySelector("[data-ivtype=mixed]").click(); 1`);
+      // Debrief a real interview, then practise its exact questions.
+      await js(`document.querySelector("#iv-debrief-open").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-debrief").hidden`));
+      await js(`{ document.querySelector("#debrief-qs").value = "1. Tell me about a time you disagreed with a teammate.\\n2. How would you design a rate limiter for our API?";
+        document.querySelector("[data-outcome=tough]").click();
+        document.querySelector("#debrief-notes").value = "Rambled on the design question.";
+        document.querySelector("#debrief-form").requestSubmit(); } 1`);
+      await waitFor(() => js(`document.querySelectorAll(".debrief-row").length === 1`));
+      await shot("8d-debrief-light");
+      await js(`document.querySelector(".debrief-row .btn").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-question").hidden`));
+      console.log("SMOKE debrief:", await js(`document.querySelector(".debrief-row") ? "" : "row gone? "`), await js(`document.querySelector("#iv-kicker").textContent + " | " + document.querySelector("#iv-q").textContent`));
+      // Prep tools on the Stories page.
+      await js(`document.querySelector("[data-go=stories]").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#page-stories").hidden`));
+      await js(`document.querySelector("#kit-pitch").click(); 1`);
+      await waitFor(() => js(`document.querySelector("#story-title").value === "Tell me about yourself"`));
+      const pitch = await js(`document.querySelector("#story-text").value.slice(0, 70) + " | " + document.querySelector("#story-status").textContent.slice(0, 60)`);
+      await js(`document.querySelector("#kit-ask").click(); 1`);
+      await waitFor(() => js(`document.querySelector("#story-title").value.startsWith("Questions to ask")`));
+      console.log("SMOKE kit:", pitch, "||", await js(`document.querySelector("#story-title").value + ": " + document.querySelector("#story-text").value.split("\\n")[0].slice(0, 70)`));
+      await shot("12b-stories-kit-light");
 
       // Coach chat: starters, a starter click, a typed message (Enter), a follow-up chip, New chat.
       nativeTheme.themeSource = "light";

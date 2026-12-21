@@ -7,7 +7,7 @@ import * as P from "./prompts.js";
 import * as M from "./mock-data.js";
 
 export const LIMITS = { resume: 12_000, jd: 8_000, question: 1_000, answer: 4_000, message: 2_000, turns: 10 };
-const TYPES = ["mixed", "behavioral", "technical"];
+const TYPES = ["mixed", "behavioral", "technical", "recruiter", "resume", "negotiation"];
 const LEVEL_IDS = ["entry", "mid", "senior"];
 export const SCORE_KEYS = ["relevance", "structure", "specificity", "role_fit", "credibility", "standout"];
 const COUNTS = [3, 5, 8];
@@ -72,7 +72,8 @@ export async function analyzeFit({ resume, jd, provider, model }) {
 }
 
 // ---------- Mock Interview: questions ----------
-export async function generateQuestions({ resume, jd, type = "mixed", count = 5, level = "entry", provider, model }) {
+export async function generateQuestions({ resume, jd, type = "mixed", count = 5, level = "entry", companyStyle = "", provider, model }) {
+  companyStyle = String(companyStyle || "").replace(/[^\w&.' -]/g, "").trim().slice(0, 60); // a company name, nothing else
   resume = clean(resume, LIMITS.resume, "your resume");
   jd = clean(jd, LIMITS.jd, "the job description");
   if (!TYPES.includes(type)) type = "mixed";
@@ -80,7 +81,7 @@ export async function generateQuestions({ resume, jd, type = "mixed", count = 5,
   if (!LEVEL_IDS.includes(level)) level = "entry";
 
   const out = await ask({
-    provider, model, system: P.QUESTIONS_SYSTEM, prompt: P.questionsPrompt({ resume, jd, type, count, level }), schema: P.QUESTIONS_SCHEMA,
+    provider, model, system: P.QUESTIONS_SYSTEM, prompt: P.questionsPrompt({ resume, jd, type, count, level, companyStyle }), schema: P.QUESTIONS_SCHEMA,
     mock: () => M.mockQuestions({ resume, jd, type, count }),
   });
   if (!out.input_ok) return { ...notUsable(out.input_problem), role_title: "", questions: [] };
@@ -123,7 +124,8 @@ export async function followUp({ resume, jd, question, answer, provider, model }
   return { needed: true, follow_up: q, about };
 }
 
-export async function getFeedback({ resume, jd, question, answer, followUp: probe = "", followAnswer = "", level = "entry", provider, model }) {
+export async function getFeedback({ resume, jd, question, answer, followUp: probe = "", followAnswer = "", level = "entry", type = "", provider, model }) {
+  if (!TYPES.includes(type)) type = "";
   if (!LEVEL_IDS.includes(level)) level = "entry";
   resume = clean(resume, LIMITS.resume, "your resume");
   jd = clean(jd, LIMITS.jd, "the job description");
@@ -134,7 +136,7 @@ export async function getFeedback({ resume, jd, question, answer, followUp: prob
   const said = followAnswer ? `${answer}\n${followAnswer}` : answer; // everything the candidate said
 
   const out = await ask({
-    provider, model, system: P.FEEDBACK_SYSTEM, prompt: P.feedbackPrompt({ resume, jd, question, answer, followUp: probe, followAnswer, level }), schema: P.FEEDBACK_SCHEMA,
+    provider, model, system: P.FEEDBACK_SYSTEM, prompt: P.feedbackPrompt({ resume, jd, question, answer, followUp: probe, followAnswer, level, type }), schema: P.FEEDBACK_SCHEMA,
     mock: () => M.mockFeedback({ resume, answer: said }),
   });
   // Scores are already checked to be whole numbers from 1 to 5 by validate() in ai.js.
@@ -170,6 +172,26 @@ export async function rewriteBullets({ resume, jd, provider, model }) {
     .filter((r) => r.original && r.rewrite && isGrounded(r.original, resume) && !unverifiedNumbers(r.rewrite, r.original).length)
     .map((r) => ({ ...r, original: r.original.replace(/^[-•*]\s*/, ""), placeholders: placeholdersIn(r.rewrite) })); // show the line without its bullet mark
   return { rewrites, removed: out.rewrites.length - rewrites.length };
+}
+
+// ---------- "Tell me about yourself" builder ----------
+export async function buildPitch({ resume, jd, provider, model }) {
+  resume = clean(resume, LIMITS.resume, "your resume");
+  jd = clean(jd, LIMITS.jd, "the job description");
+  const out = await ask({ provider, model, system: P.PITCH_SYSTEM, prompt: P.pitchPrompt({ resume, jd }), schema: P.PITCH_SCHEMA, mock: () => M.mockPitch({ resume }) });
+  const pitch = out.pitch.trim();
+  return { pitch, placeholders: placeholdersIn(pitch), used_evidence: groundedOnly(out.used_evidence, resume), unverified_numbers: unverifiedNumbers(pitch, resume) };
+}
+
+// ---------- Questions to ask them ----------
+// Each question must build on a real line of the job description; others are dropped.
+export async function questionsToAsk({ jd, provider, model }) {
+  jd = clean(jd, LIMITS.jd, "the job description");
+  const out = await ask({ provider, model, system: P.ASK_SYSTEM, prompt: P.askPrompt({ jd }), schema: P.ASK_SCHEMA, mock: () => M.mockAsk({ jd }) });
+  const questions = out.questions
+    .map((q) => ({ question: q.question.trim().slice(0, 300), about: q.about.trim(), why: q.why.trim().slice(0, 160) }))
+    .filter((q) => q.question && isGrounded(q.about, jd));
+  return { questions, removed: out.questions.length - questions.length };
 }
 
 // ---------- Coach Chat ----------

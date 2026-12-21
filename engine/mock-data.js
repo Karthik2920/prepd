@@ -153,3 +153,18 @@ export function mockBullets({ resume }) {
     })),
   };
 }
+
+export function mockPitch({ resume }) {
+  const lines = contentLines(resume);
+  return {
+    pitch: `(Mock) I'm [your current role or study]. Most recently: ${lines[0] ? lines[0].replace(/^[-•*]\s*/, "").replace(/[.]$/, "") : "[your strongest experience]"}. Before that, [one more experience that fits this job]. What draws me to this role is [what draws you to this company and team], and I'd love to bring that here.`,
+    used_evidence: lines[0] ? [lines[0]] : [],
+  };
+}
+
+export function mockAsk({ jd }) {
+  const lines = bulletsOf(jd).map((b) => b.line).slice(0, 3);
+  return {
+    questions: lines.map((l) => ({ question: `(Mock) What does great look like for "${short(l, 60)}" in the first six months?`, about: l, why: "(Mock) Shows you think about impact" })),
+  };
+}

@@ -374,6 +374,9 @@ const LEVEL_NOTES = { entry: "Intern, graduate or up to 2 years: clear thinking 
 // The scores an answer actually has (answers saved before the 6-score update have 4).
 const scored = (fb) => RUBRIC.filter(([k]) => Number.isFinite(fb?.scores?.[k]));
 const TYPE_NOTES = {
+  recruiter: "The first call: your background, why this role, what you want next.",
+  resume: "Every question digs into one line of your resume. Know the details.",
+  negotiation: "Role-play with a recruiter after an offer. No real figures: practise the moves.",
   mixed: "Half “tell me about a time…”, half skills and problem solving.",
   behavioral: "Stories about real situations: teamwork, problems, results.",
   technical: "Skills, design choices and problem solving for this role.",
@@ -385,7 +388,7 @@ const FEEDBACK_STEPS = ["Checking it answers the question", "Looking for Situati
 function ivShow(view, dir = "forward", change) {
   const swap = () => {
     if (change) change();
-    for (const v of ["setup", "question", "summary"]) $(`#iv-${v}`).hidden = v !== view;
+    for (const v of ["setup", "question", "summary", "debrief"]) $(`#iv-${v}`).hidden = v !== view;
     $("#main").scrollTop = 0;
     placeThumbs();
     focusHeading("#page-interview");
@@ -402,6 +405,9 @@ function ivSetOption(attr, value) {
 
 function renderSetupNotes() {
   $("#iv-type-note").textContent = TYPE_NOTES[iv.type];
+  const company = companyOf($("#jd").value);
+  $("#iv-style-wrap").hidden = !company;
+  $("#iv-style-label").textContent = `${company}${company.endsWith("s") ? "'" : "'s"} interview style`; // Labs' not Labs's
   $("#iv-level-note").textContent = LEVEL_NOTES[iv.level];
   $("#iv-count-note").textContent = COUNT_NOTES[iv.count];
 }
@@ -418,7 +424,8 @@ async function startInterview() {
   const stop = think(provider === "mock" ? "Writing your questions" : `Asking ${label}`, provider === "mock" ? "" : "Usually 10–20 seconds.", "#iv-setup-thinking",
     ["Reading the job description", "Finding what they'll want to test", "Matching it to your resume", "Writing your questions"]);
   try {
-    const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, level: iv.level, provider });
+    const companyStyle = $("#iv-style").checked ? companyOf(jd) : "";
+    const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, level: iv.level, companyStyle, provider });
     if (!out.input_ok) return setStatus("#iv-setup-status", out.input_problem, true);
     Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], sessionId: newId(), date: Date.now(), finished: false });
     saveSoon();
@@ -520,7 +527,7 @@ async function submitAnswer() {
   const q = iv.questions[iv.i];
   const provider = $("#provider").value;
   const label = $("#provider").selectedOptions[0]?.textContent || "the AI";
-  const ctx = { resume: $("#resume").value, jd: $("#jd").value, question: q.question, level: iv.level, provider };
+  const ctx = { resume: $("#resume").value, jd: $("#jd").value, question: q.question, level: iv.level, type: iv.type, provider };
   state.busy = true;
   $("#iv-right").disabled = true;
   setStatus("#iv-status", "");
@@ -721,7 +728,7 @@ function ivLeft() {
   const action = $("#iv-left").dataset.action;
   if (action === "skip-follow") {
     iv.followUps[iv.i] = null; // feedback on the first answer alone
-    giveFeedback({ resume: $("#resume").value, jd: $("#jd").value, question: iv.questions[iv.i].question, level: iv.level, provider: $("#provider").value }, $("#provider").selectedOptions[0]?.textContent || "the AI");
+    giveFeedback({ resume: $("#resume").value, jd: $("#jd").value, question: iv.questions[iv.i].question, level: iv.level, type: iv.type, provider: $("#provider").value }, $("#provider").selectedOptions[0]?.textContent || "the AI");
     return;
   }
   if (action === "retry") {
@@ -1579,6 +1586,89 @@ async function showFittingStories(q) {
   box.hidden = matches.length === 0;
 }
 
+// ---------- debrief after a real interview ----------
+const debrief = { outcome: "mixed" };
+const OUTCOME = { well: "Went well", mixed: "Mixed", tough: "Tough" };
+
+function openDebrief() {
+  ivShow("debrief", "forward", () => { $("#debrief-qs").value = ""; $("#debrief-notes").value = ""; setStatus("#debrief-status", ""); renderDebriefs(); });
+}
+
+async function saveDebrief(event) {
+  event.preventDefault();
+  const questions = $("#debrief-qs").value.split("\n").map((l) => l.replace(/^\s*[-•*\d.)]+\s*/, "").trim()).filter((l) => l.length > 5).slice(0, 20);
+  if (!questions.length) return setStatus("#debrief-status", "Write at least one question they asked.", true);
+  let job = activeJob();
+  if (!job) { await saveNow(); job = activeJob(); }
+  if (!job) return setStatus("#debrief-status", "Add the job on Setup first, so the debrief has a home.", true);
+  (job.debriefs ||= []).push({ id: newId(), date: Date.now(), questions, outcome: debrief.outcome, notes: $("#debrief-notes").value.trim() });
+  await saveNow();
+  $("#debrief-qs").value = "";
+  $("#debrief-notes").value = "";
+  setStatus("#debrief-status", "Saved. Practise those exact questions any time from the list.");
+  renderDebriefs();
+}
+
+function renderDebriefs() {
+  const list = (activeJob()?.debriefs || []).slice().reverse();
+  $("#debrief-list").replaceChildren(...(list.length ? list.map((d) => {
+    const row = el("div", "debrief-row");
+    const when = new Date(d.date || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const head = el("p", "");
+    head.append(el("b", "", when), document.createTextNode(` · ${d.questions.length} ${d.questions.length === 1 ? "question" : "questions"} · ${OUTCOME[d.outcome] || ""}`));
+    const qs = el("ol");
+    for (const q of d.questions.slice(0, 4)) qs.append(el("li", "", q));
+    const go = el("button", "btn sm", "Practise these questions");
+    go.type = "button";
+    go.addEventListener("click", () => practiseDebrief(d));
+    row.append(head, qs);
+    if (d.notes) row.append(el("p", "dim small", d.notes));
+    row.append(go);
+    return row;
+  }) : [el("p", "story-hint", "No debriefs yet. After each real interview, write down what they asked: those questions often come back, and practising them is the best use of your time.")]));
+}
+
+// The questions they really asked become a practice session (no AI needed to write them).
+function practiseDebrief(d) {
+  const questions = d.questions.map((q) => ({ question: q, kind: /design|implement|code|algorithm|system|architecture|sql|api/i.test(q) ? "technical" : "behavioral", testing: "A question from your real interview.", jd_link: "", evidence: [], outline: [], keywords: [] }));
+  Object.assign(iv, { questions, role: activeJob()?.title || "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], sessionId: newId(), date: Date.now(), finished: false, type: "mixed" });
+  saveSoon();
+  ivShow("question", "forward", renderQuestion);
+}
+
+// ---------- prep tools on the Stories page ----------
+async function runKit(which) {
+  const button = $(which === "pitch" ? "#kit-pitch" : "#kit-ask");
+  const resume = $("#resume").value, jd = $("#jd").value;
+  if (!jd.trim() || (which === "pitch" && !resume.trim())) return setStatus("#story-status", "Add your resume and the job on Setup first.", true);
+  const label = button.textContent;
+  button.disabled = true;
+  button.replaceChildren(el("span", "spin"), document.createTextNode("Writing…"));
+  setStatus("#story-status", "");
+  window.motion?.thinking(true);
+  try {
+    const provider = $("#provider").value;
+    if (which === "pitch") {
+      const out = await call("buildPitch", { resume, jd, provider });
+      editStory("", { title: "Tell me about yourself", text: out.pitch, tags: ["pitch"] });
+      const warn = out.unverified_numbers.length ? ` Check ${out.unverified_numbers.join(", ")}: not in your resume.` : "";
+      setStatus("#story-status", `A draft from your resume: fill in the [bracketed] parts, read it aloud (aim for 60–90 seconds), then save.${warn}`, Boolean(warn));
+    } else {
+      const out = await call("questionsToAsk", { jd, provider });
+      const company = companyOf(jd);
+      const text = out.questions.map((q, n) => `${n + 1}. ${q.question}\n   (Shows: ${q.why})`).join("\n");
+      editStory("", { title: `Questions to ask${company ? ` ${company}` : " them"}`, text, tags: ["ask them"] });
+      setStatus("#story-status", out.questions.length ? "Pick two or three that you genuinely want to know. Save them to keep them." : "No questions passed the check this time. Try again.");
+    }
+  } catch (err) {
+    setStatus("#story-status", err.message, true);
+  } finally {
+    window.motion?.thinking(false);
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
 // ---------- shared ----------
 function update() {
   $("#resume-count").textContent = $("#resume").value.length.toLocaleString("en-US");
@@ -1955,6 +2045,12 @@ $("#model-pill").addEventListener("click", () => go("setup", () => { const b = $
 addEventListener("resize", placeRing);
 // Mock interview
 for (const b of $$("[data-ivtype]")) b.addEventListener("click", () => { iv.type = b.dataset.ivtype; ivSetOption("data-ivtype", iv.type); renderSetupNotes(); });
+for (const b of $$("[data-outcome]")) b.addEventListener("click", () => { debrief.outcome = b.dataset.outcome; ivSetOption("data-outcome", debrief.outcome); });
+$("#iv-debrief-open").addEventListener("click", openDebrief);
+$("#debrief-back").addEventListener("click", () => ivShow("setup", "back", () => { renderSetupNotes(); renderHistory(); }));
+$("#debrief-form").addEventListener("submit", saveDebrief);
+$("#kit-pitch").addEventListener("click", () => runKit("pitch"));
+$("#kit-ask").addEventListener("click", () => runKit("ask"));
 for (const b of $$("[data-ivcount]")) b.addEventListener("click", () => { iv.count = Number(b.dataset.ivcount); ivSetOption("data-ivcount", iv.count); renderSetupNotes(); });
 $("#iv-start").addEventListener("click", startInterview);
 for (const b of $$("[data-ivlevel]")) b.addEventListener("click", () => { iv.level = b.dataset.ivlevel; ivSetOption("data-ivlevel", iv.level); renderSetupNotes(); });

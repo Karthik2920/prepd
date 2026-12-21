@@ -65,6 +65,9 @@ function normalizeJob(j) {
     createdAt: num(j.createdAt), updatedAt: num(j.updatedAt),
     fit: plain(j.fit, 200_000), fitKey: str(j.fitKey, STORE_LIMITS.resume + STORE_LIMITS.jd + 10),
     interviews: list(j.interviews, STORE_LIMITS.interviews).map(normalizeInterview).filter(Boolean),
+    // Notes from real interviews: what they asked, how it went.
+    debriefs: list(j.debriefs, 30).filter((d) => d && typeof d === "object").map((d) => ({ id: id(d.id), date: num(d.date),
+      questions: list(d.questions, 20).map((q) => str(q, 400)).filter(Boolean), outcome: str(d.outcome, 20), notes: str(d.notes, STORE_LIMITS.message) })),
     chats: list(j.chats, STORE_LIMITS.chats).map((c) => ({ id: id(c && c.id), date: num(c && c.date),
       messages: list(c && c.messages, STORE_LIMITS.messages).map(normalizeMessage).filter((m) => m.content) })),
   };

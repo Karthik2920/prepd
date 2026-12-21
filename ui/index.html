@@ -253,6 +253,12 @@
               <button type="button" data-ivtype="behavioral" aria-pressed="false">Behavioral</button>
               <button type="button" data-ivtype="technical" aria-pressed="false">Technical</button>
             </div>
+            <div class="seg seg-more" role="group" aria-label="More interview types">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" data-ivtype="recruiter" aria-pressed="false">Recruiter screen</button>
+              <button type="button" data-ivtype="resume" aria-pressed="false">Resume deep-dive</button>
+              <button type="button" data-ivtype="negotiation" aria-pressed="false">Salary talk</button>
+            </div>
             <p class="dim small" id="iv-type-note"></p>
             <p class="eyebrow level-label">Your level</p>
             <div class="seg" role="group" aria-label="Your level">
@@ -272,6 +278,7 @@
               <button type="button" data-ivcount="8" aria-pressed="false">8</button>
             </div>
             <p class="dim small" id="iv-count-note"></p>
+            <label class="switch" id="iv-style-wrap" hidden><input type="checkbox" id="iv-style"><span class="track" aria-hidden="true"></span><span id="iv-style-label">Company style</span> <span class="dim small">Follow the company's known interview format, if it has a public one.</span></label>
             <label class="switch"><input type="checkbox" id="iv-probe" checked><span class="track" aria-hidden="true"></span>Follow-up questions <span class="dim small">The interviewer probes your answers, like a real one.</span></label>
           </div>
           <div class="panel history" id="iv-history" hidden>
@@ -293,6 +300,7 @@
           </div>
         </div>
         <div class="page-foot">
+          <button type="button" class="link" id="iv-debrief-open">Had a real interview? Debrief it ›</button>
           <p class="status" id="iv-setup-status" role="status" aria-live="polite"></p>
           <div class="ctas"><button type="button" class="btn" id="iv-start">Start interview</button></div>
         </div>
@@ -391,6 +399,37 @@
         </div>
       </div>
 
+      <!-- Debrief after a real interview -->
+      <div class="iv" id="iv-debrief" hidden>
+        <div class="page-head">
+          <p class="kicker">After a real interview</p>
+          <h1 tabindex="-1">How did it go?<br><span class="soft">Note what they asked while it's fresh.</span></h1>
+        </div>
+        <div class="page-body debrief-grid">
+          <form class="panel debrief-form" id="debrief-form" autocomplete="off">
+            <label class="field-label" for="debrief-qs">What did they ask? <span class="dim small">One question per line</span></label>
+            <textarea id="debrief-qs" maxlength="6000" placeholder="Tell me about a time you disagreed with a teammate.&#10;How would you design a rate limiter?"></textarea>
+            <p class="eyebrow">How did it feel?</p>
+            <div class="seg" role="group" aria-label="How it went">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" data-outcome="well" aria-pressed="false">Went well</button>
+              <button type="button" data-outcome="mixed" aria-pressed="true">Mixed</button>
+              <button type="button" data-outcome="tough" aria-pressed="false">Tough</button>
+            </div>
+            <label class="field-label" for="debrief-notes">Notes <span class="dim small">What went well, what you'd change</span></label>
+            <textarea id="debrief-notes" class="short" maxlength="4000"></textarea>
+            <div class="story-actions"><p class="status" id="debrief-status" role="status" aria-live="polite"></p><button type="submit" class="btn">Save debrief</button></div>
+          </form>
+          <div class="panel debrief-list">
+            <p class="eyebrow">Your debriefs for this job</p>
+            <div id="debrief-list"></div>
+          </div>
+        </div>
+        <div class="page-foot">
+          <button type="button" class="link" id="debrief-back">‹ Back to practice</button>
+        </div>
+      </div>
+
       <!-- Summary -->
       <div class="iv" id="iv-summary" hidden>
         <div class="page-head">
@@ -425,7 +464,11 @@
           <p class="kicker">Story bank</p>
           <h1 id="stories-title" tabindex="-1">Your best stories.<br><span class="soft">Write them once, use them everywhere.</span></h1>
         </div>
-        <button type="button" class="btn ghost" id="story-new">+ New story</button>
+        <div class="kit">
+          <button type="button" class="btn ghost sm" id="kit-pitch">Build my “Tell me about yourself”</button>
+          <button type="button" class="btn ghost sm" id="kit-ask">Questions to ask them</button>
+          <button type="button" class="btn ghost sm" id="story-new">+ New story</button>
+        </div>
       </div>
       <div class="page-body stories-grid">
         <div class="panel story-list" id="story-list" aria-label="Your stories"></div>
