@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld("prepd", {
   followUp: call("followUp"),
   chat: call("chat"),
   loadData: call("loadData"),
+  matchStories: call("matchStories"),
   saveData: call("saveData"),
   forgetData: call("forgetData"),
 });

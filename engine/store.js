@@ -9,6 +9,7 @@
 import { readFile, writeFile, rename, mkdir, unlink, copyFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
+import { STORY_LIMITS } from "./stories.js";
 
 export const STORE_LIMITS = {
   resume: 12_000, jd: 8_000, title: 160, jobs: 50, interviews: 40, chats: 20, messages: 60,
@@ -17,7 +18,7 @@ export const STORE_LIMITS = {
 const VERSION = 1;
 
 export function emptyStore() {
-  return { version: VERSION, resume: { text: "", fileName: "", detail: "" }, jobs: [], activeJobId: "", provider: "" };
+  return { version: VERSION, resume: { text: "", fileName: "", detail: "" }, jobs: [], stories: [], activeJobId: "", provider: "" };
 }
 
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -50,6 +51,7 @@ function normalizeInterview(iv) {
     feedback: plain(list(iv.feedback, 12), 120_000) || [],
     followUps: list(iv.followUps, 12).map((f) => (f && typeof f === "object" ? { question: str(f.question, 400), about: str(f.about, 400), answer: str(f.answer, STORE_LIMITS.message) } : null)),
     delivery: plain(list(iv.delivery, 12), 60_000) || [],
+    times: list(iv.times, 12).map(num),
     finished: iv.finished === true,
   };
 }
@@ -78,6 +80,12 @@ export function normalize(raw) {
   out.jobs = list(s.jobs, STORE_LIMITS.jobs).map(normalizeJob).filter((j) => j && !seen.has(j.id) && seen.add(j.id));
   out.activeJobId = out.jobs.some((j) => j.id === s.activeJobId) ? s.activeJobId : (out.jobs.at(-1)?.id || "");
   out.provider = /^[a-z]{1,20}$/.test(s.provider || "") ? s.provider : "";
+  // The story bank belongs to the person, not to a job.
+  out.stories = list(s.stories, STORY_LIMITS.stories).filter((x) => x && typeof x === "object").map((x) => ({
+    id: id(x.id), title: str(x.title, STORY_LIMITS.title), text: str(x.text, STORY_LIMITS.text),
+    tags: list(x.tags, STORY_LIMITS.tags).filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim().slice(0, STORY_LIMITS.tag)),
+    createdAt: num(x.createdAt), updatedAt: num(x.updatedAt),
+  }));
   return out;
 }
 

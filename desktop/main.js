@@ -13,6 +13,7 @@ import { fetchJobPosting } from "../engine/extract/job-page.js";
 import { openJobPage, captureJobPage, closeJobPage, onJobPageChange } from "./job-browser.js";
 import { micAccess, prepareVoice, transcribeAudio, onVoiceChange, stopVoice } from "./voice.js";
 import { readStore, writeStore, deleteStore } from "../engine/store.js";
+import { matchStories } from "../engine/stories.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(here, "..", "ui");
@@ -47,6 +48,8 @@ const API = {
     if (typeof json !== "string" || json.length > 9_000_000) throw Object.assign(new Error("Couldn't save."), { code: "bad_input" });
     return saveData(json);
   },
+  // Which saved stories fit a question: word overlap in code, no AI.
+  matchStories: ({ question, keywords, stories }) => matchStories(question, keywords, stories),
   forgetData: () => (saving = saving.catch(() => {}).then(() => deleteStore(dataFile())).then(() => true)),
   analyzeFit,
   generateQuestions,
@@ -280,6 +283,57 @@ function runSmokeTest(win) {
       await new Promise((r) => setTimeout(r, 500));
       console.log("SMOKE copy:", await js(`document.querySelector("#iv-copy-status").textContent`), "|", String(await clipboard.readText()).split("\n")[0]);
       clipboard.writeText(saved);
+
+      // Story bank: write a story; it should then show up in the hints of a question it fits.
+      await js(`document.querySelector("[data-go=stories]").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#page-stories").hidden`));
+      await js(`{ document.querySelector("#story-title").value = "Route matching service at Brightline";
+        document.querySelector("#story-text").value = "Situation: dispatchers scheduled delivery routes by hand.\\nTask: automate matching routes to drivers.\\nAction: I built a Python service that matched delivery routes to drivers and tested every endpoint.\\nResult: manual scheduling time fell 40%.";
+        document.querySelector("#story-tags").value = "python, impact";
+        document.querySelector("#story-save").click(); } 1`);
+      await waitFor(() => js(`document.querySelectorAll(".story-card").length === 1`));
+      console.log("SMOKE story saved:", await js(`document.querySelector(".story-card b").textContent + " | " + document.querySelector("#story-status").textContent`));
+      await shot("12a-stories");
+      await js(`document.querySelector("[data-go=interview]").click(); 1`);
+      await new Promise((r) => setTimeout(r, 800));
+
+      // A second, shorter session: the summary compares it with the first one.
+      nativeTheme.themeSource = "dark";
+      await js(`document.querySelector("#iv-again").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-setup").hidden && !document.querySelector("#iv-history").hidden`));
+      await new Promise((r) => setTimeout(r, 600));
+      await js(`document.querySelector("#iv-start").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-question").hidden && document.querySelector("#iv-kicker").textContent.startsWith("Question 1")`));
+      await waitFor(() => js(`!document.querySelector("#iv-stories").hidden`));
+      console.log("SMOKE story hint:", await js(`document.querySelector("#iv-q").textContent.slice(0, 60) + " -> " + document.querySelector(".story-fit summary").textContent`));
+      await js(`{ const a = document.querySelector("#iv-answer"); a.value = ${JSON.stringify(answer + " I owned the fix end to end, and support tickets about logins dropped by 35% within a week. I would add monitoring next time. ".repeat(2))}; a.dispatchEvent(new Event("input")); document.querySelector("#iv-right").click(); } 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-follow").hidden`));
+      await js(`document.querySelector("#iv-left").click(); 1`); // skip the follow-up
+      await waitFor(() => js(`!document.querySelector("#iv-feedback-view").hidden`));
+      // Save this answer as a story draft, check it, then come back to the interview.
+      await js(`document.querySelector("#iv-save-story").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#page-stories").hidden && document.querySelector("#story-text").value.length > 50`));
+      console.log("SMOKE story draft:", await js(`document.querySelector("#story-title").value + " | tags: " + document.querySelector("#story-tags").value`));
+      await js(`document.querySelector("[data-go=interview]").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-feedback-view").hidden`));
+      for (let q = 2; q <= 3; q++) {
+        await js(`document.querySelector("#iv-right").click(); 1`);
+        await waitFor(() => js(`!document.querySelector("#iv-answer-view").hidden && document.querySelector("#iv-kicker").textContent.startsWith("Question ${q}")`));
+        await js(`document.querySelector("#iv-left").click(); 1`); // skip
+        if (q === 2) await waitFor(() => js(`document.querySelector("#iv-kicker").textContent.startsWith("Question 3")`));
+      }
+      await waitFor(() => js(`!document.querySelector("#iv-summary").hidden`));
+      await new Promise((r) => setTimeout(r, 1300));
+      console.log("SMOKE compare:", await js(`document.querySelector("#iv-compare").hidden ? "hidden" : document.querySelector("#iv-compare").textContent`));
+      await shot("11b-summary-compare-dark");
+      await js(`document.querySelector("#iv-again").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-trend").hidden`));
+      await new Promise((r) => setTimeout(r, 900));
+      console.log("SMOKE trend:", await js(`document.querySelector("#iv-trend-note").textContent + " | points " + document.querySelectorAll("#iv-trend .dot").length + " | " + document.querySelector(".trend-svg").getAttribute("aria-label")`));
+      await js(`document.querySelector("#iv-trend .pt:last-of-type").dispatchEvent(new PointerEvent("pointerenter")); 1`);
+      await new Promise((r) => setTimeout(r, 300));
+      await shot("8b-interview-progress-dark");
+      nativeTheme.themeSource = "light";
 
       // Coach chat: starters, a starter click, a typed message (Enter), a follow-up chip, New chat.
       nativeTheme.themeSource = "light";

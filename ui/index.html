@@ -22,6 +22,7 @@
         <span class="thumb" aria-hidden="true"></span>
         <button type="button" data-go="setup" aria-current="page">Setup</button>
         <button type="button" data-go="interview" disabled title="Add your resume and the job first">Interview</button>
+        <button type="button" data-go="stories">Stories</button>
         <button type="button" data-go="chat">Chat</button>
         <button type="button" data-go="fit" disabled title="Add your resume and the job first">Fit</button>
       </nav>
@@ -251,7 +252,8 @@
             <label class="switch"><input type="checkbox" id="iv-probe" checked><span class="track" aria-hidden="true"></span>Follow-up questions <span class="dim small">The interviewer probes your answers, like a real one.</span></label>
           </div>
           <div class="panel history" id="iv-history" hidden>
-            <p class="eyebrow">Past practice for this job</p>
+            <div class="hist-head"><p class="eyebrow">Past practice for this job</p><p class="meta" id="iv-trend-note"></p></div>
+            <div class="trend" id="iv-trend" hidden></div>
             <div class="hist-list" id="iv-history-list"></div>
           </div>
           <div class="panel steps-panel">
@@ -286,7 +288,7 @@
             <div class="panel-top">
               <label for="iv-answer" class="field-label" id="iv-answer-label">Your answer</label>
               <div class="answer-tools">
-                <p class="meta"><span id="iv-words">0</span> words · <span id="iv-aim">aim for 150–300</span></p>
+                <p class="meta"><span id="iv-words">0</span> words · <span id="iv-aim">aim for 150–300</span> · <span class="timer" id="iv-timer" title="Real answers run about 2 minutes">0:00</span></p>
                 <button type="button" class="btn sm speak" id="iv-speak">
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
                   Speak
@@ -324,6 +326,10 @@
                 <p class="eyebrow">Words to use</p>
                 <div class="keywords" id="iv-keywords"></div>
               </div>
+              <div class="fit-stories" id="iv-stories" hidden>
+                <p class="eyebrow">Your stories that might fit</p>
+                <div id="iv-stories-list"></div>
+              </div>
               <details class="more">
                 <summary>What they're testing</summary>
                 <p id="iv-testing"></p>
@@ -351,6 +357,7 @@
             <p class="dim small">Uses only your resume and your answer. Replace each <mark class="ph">highlighted part</mark> with your real details.</p>
             <p class="improved-text" id="iv-improved"></p>
             <p class="warn" id="iv-warn" hidden></p>
+            <button type="button" class="link small-link save-story" id="iv-save-story">Save this answer as a story ›</button>
             <div id="iv-delivery" hidden></div>
           </div>
         </div>
@@ -370,6 +377,7 @@
         <div class="page-body sum-grid">
           <div class="band" id="iv-sum-band"></div>
           <div class="panel sum-next">
+            <p class="compare" id="iv-compare" hidden></p>
             <p class="eyebrow">Work on these next</p>
             <ul id="iv-sum-next"></ul>
           </div>
@@ -387,6 +395,33 @@
         </div>
       </div>
     </section>
+    <!-- ================= Story bank ================= -->
+    <section class="page" id="page-stories" aria-labelledby="stories-title" hidden>
+      <div class="page-head head-row">
+        <div>
+          <p class="kicker">Story bank</p>
+          <h1 id="stories-title" tabindex="-1">Your best stories.<br><span class="soft">Write them once, use them everywhere.</span></h1>
+        </div>
+        <button type="button" class="btn ghost" id="story-new">+ New story</button>
+      </div>
+      <div class="page-body stories-grid">
+        <div class="panel story-list" id="story-list" aria-label="Your stories"></div>
+        <form class="panel story-edit" id="story-edit" autocomplete="off">
+          <label class="field-label" for="story-title">Title</label>
+          <input id="story-title" maxlength="120" placeholder="e.g. Fixing the login bug at Brightline">
+          <label class="field-label" for="story-text">The story</label>
+          <textarea id="story-text" maxlength="4000" placeholder="Situation: where you were and what was going on&#10;Task: what you had to do&#10;Action: the steps you took yourself&#10;Result: what changed, with a number if you have one"></textarea>
+          <label class="field-label" for="story-tags">Tags <span class="dim small">what it shows, e.g. ownership, debugging, teamwork</span></label>
+          <input id="story-tags" maxlength="200" placeholder="ownership, debugging">
+          <div class="story-actions">
+            <button type="button" class="link quiet" id="story-delete" hidden>Delete story</button>
+            <p class="status" id="story-status" role="status" aria-live="polite"></p>
+            <button type="submit" class="btn" id="story-save">Save story</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
     <!-- ================= Page 5: Coach chat ================= -->
     <section class="page" id="page-chat" aria-labelledby="chat-title" hidden>
       <div class="page-head chat-head">

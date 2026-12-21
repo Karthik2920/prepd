@@ -99,7 +99,7 @@ function transition(change) {
   t.ready.catch(() => {});
   return t.finished.catch(() => {});
 }
-const ORDER = ["setup", "interview", "chat", "fit"];
+const ORDER = ["setup", "interview", "stories", "chat", "fit"];
 
 function go(page, after) {
   const from = state.page;
@@ -360,7 +360,7 @@ async function useJob() {
 }
 
 // ---------- page 4: mock interview ----------
-const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], probe: true, stage: "answer", hideHints: false, sessionId: "", date: 0, finished: false };
+const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], probe: true, stage: "answer", hideHints: false, sessionId: "", date: 0, finished: false };
 const RUBRIC = [
   ["relevance", "Answers the question"],
   ["structure", "Structure (STAR)"],
@@ -414,7 +414,7 @@ async function startInterview() {
   try {
     const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, provider });
     if (!out.input_ok) return setStatus("#iv-setup-status", out.input_problem, true);
-    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], followUps: [], delivery: [], sessionId: newId(), date: Date.now(), finished: false });
+    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], sessionId: newId(), date: Date.now(), finished: false });
     saveSoon();
     stop();
     ivShow("question", "forward", renderQuestion);
@@ -459,6 +459,8 @@ function renderQuestion() {
   $("#iv-aim").textContent = "aim for 150–300";
   $("#iv-answer").placeholder = "Type, or press Speak and answer out loud. For a story, try Situation → Task → Action → Result.";
   $("#iv-answer").value = iv.answers[iv.i] || "";
+  iv.times[iv.i] = 0;
+  startTimer();
   setStatus("#iv-status", "");
   $("#iv-answer-view").hidden = false;
   $("#iv-feedback-view").hidden = true;
@@ -467,7 +469,30 @@ function renderQuestion() {
   $("#iv-right").dataset.action = "submit";
   $("#iv-left").dataset.action = "skip";
   updateWords();
+  showFittingStories(q);
   play($("#iv-answer-view"));
+}
+
+// ---------- answer timer: real answers run about 2 minutes ----------
+const timer = { start: 0, id: 0 };
+function startTimer() {
+  stopTimer();
+  timer.start = performance.now() - (iv.times[iv.i] || 0) * 1000;
+  const tick = () => {
+    const secs = Math.floor((performance.now() - timer.start) / 1000);
+    const t = $("#iv-timer");
+    t.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+    t.classList.toggle("warn", secs >= 120 && secs < 180);
+    t.classList.toggle("over", secs >= 180);
+  };
+  tick();
+  timer.id = setInterval(tick, 500);
+}
+function stopTimer() {
+  if (!timer.id) return;
+  clearInterval(timer.id);
+  timer.id = 0;
+  iv.times[iv.i] = Math.round((performance.now() - timer.start) / 1000);
 }
 
 function updateWords() {
@@ -545,6 +570,7 @@ function showFollowUp() {
 }
 
 async function giveFeedback(ctx, label) {
+  stopTimer();
   const fu = iv.followUps[iv.i];
   const answer = iv.answers[iv.i];
   state.busy = true;
@@ -649,6 +675,8 @@ function renderFeedback(fb) {
   };
   list("What worked", fb.strengths);
   list("What to add", fb.gaps);
+  const took = iv.times[iv.i] || 0;
+  if (took >= 180) notes.append(el("p", "time-note", `You took ${Math.floor(took / 60)}:${String(took % 60).padStart(2, "0")}. Real answers run about 2 minutes: cut the setup, keep the result.`));
   const spoken = combinedDelivery(iv.delivery[iv.i]);
   $("#iv-delivery").replaceChildren(...(spoken ? [renderDelivery(spoken)] : []));
   $("#iv-delivery").hidden = !spoken;
@@ -670,6 +698,7 @@ function renderFeedback(fb) {
 
 function nextQuestion() {
   cancelRecording();
+  stopTimer();
   if (iv.i < iv.questions.length - 1) {
     ivShow("question", "forward", () => { iv.i++; renderQuestion(); });
   } else {
@@ -927,6 +956,7 @@ function renderSummary() {
     return li;
   }));
   play($("#iv-sum-list").parentElement);
+  compareWithLast();
   window.motion?.flare();
   requestAnimationFrame(() => $$("#iv-summary [data-count]").forEach(countUp));
 }
@@ -1207,7 +1237,7 @@ function capture() {
   if (!job) return;
   Object.assign(job, { jd, title: firstLine(jd), company: companyOf(jd), source: state.jobSource || null, updatedAt: Date.now(), fit: state.fit, fitKey: state.fitKey });
   if (iv.questions.length && iv.sessionId) {
-    const record = { id: iv.sessionId, date: iv.date, type: iv.type, count: iv.questions.length, role: iv.role, questions: iv.questions, answers: iv.answers, feedback: iv.feedback, followUps: iv.followUps, delivery: iv.delivery, finished: Boolean(iv.finished) };
+    const record = { id: iv.sessionId, date: iv.date, type: iv.type, count: iv.questions.length, role: iv.role, questions: iv.questions, answers: iv.answers, feedback: iv.feedback, followUps: iv.followUps, delivery: iv.delivery, times: iv.times, finished: Boolean(iv.finished) };
     const at = job.interviews.findIndex((x) => x.id === iv.sessionId);
     if (at >= 0) job.interviews[at] = record; else job.interviews.push(record);
   }
@@ -1349,25 +1379,187 @@ function renderJobs() {
   box.replaceChildren(el("span", "jobs-label", "Your jobs"), ...chips, add);
 }
 
+// One number per finished session: the mean of its answered questions (and each rubric).
+function sessionScores(x) {
+  const done = (x.feedback || []).filter(Boolean);
+  if (!done.length) return null;
+  const mean = (f) => Math.round((done.reduce((a, d) => a + f(d), 0) / done.length) * 10) / 10;
+  return { id: x.id, date: x.date, type: x.type, overall: mean((d) => d.average), rubric: Object.fromEntries(RUBRIC.map(([k]) => [k, mean((d) => d.scores[k])])) };
+}
+
+// The trend: one line of overall scores, oldest to newest, on a fixed 1-5 scale.
+// Single series, so no legend; the last point carries its value; every point has a hover tooltip.
+function renderTrend(points) {
+  const box = $("#iv-trend");
+  box.hidden = points.length < 2;
+  if (points.length < 2) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const W = 1000, H = 110, L = 28, R = 44, T = 10, B = 12;
+  const x = (i) => L + (i * (W - L - R)) / (points.length - 1);
+  const y = (v) => T + ((5 - v) * (H - T - B)) / 4;
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "trend-svg");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `Your overall score across ${points.length} sessions: ${points.map((p) => p.overall.toFixed(1)).join(", ")}, out of 5.`);
+  const add = (tag, attrs, parent = svg) => { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); parent.append(n); return n; };
+  for (const v of [1, 3, 5]) { // a recessive scale: three gridlines with their values
+    add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "grid" });
+    add("text", { x: L - 8, y: y(v) + 4, class: "axis", "text-anchor": "end" }).textContent = String(v);
+  }
+  add("polyline", { points: points.map((p, i) => `${x(i)},${y(p.overall)}`).join(" "), class: "line" });
+  const tip = $("#trend-tip") || (() => { const t = el("div", "trend-tip"); t.id = "trend-tip"; t.hidden = true; box.append(t); return t; })();
+  points.forEach((p, i) => {
+    const g = add("g", { class: "pt", tabindex: 0 });
+    add("circle", { cx: x(i), cy: y(p.overall), r: 14, class: "hit" }, g); // bigger than the dot, easy to hover
+    add("circle", { cx: x(i), cy: y(p.overall), r: 4.5, class: "dot" }, g);
+    const when = new Date(p.date || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const show = () => {
+      tip.textContent = `${when} · ${(p.type[0] || "").toUpperCase()}${p.type.slice(1)}: ${p.overall.toFixed(1)} out of 5`;
+      tip.hidden = false;
+      tip.style.left = `${(x(i) / W) * 100}%`;
+      tip.style.top = `${(y(p.overall) / H) * 100}%`;
+    };
+    g.addEventListener("pointerenter", show);
+    g.addEventListener("focus", show);
+    g.addEventListener("pointerleave", () => { tip.hidden = true; });
+    g.addEventListener("blur", () => { tip.hidden = true; });
+  });
+  const last = points.at(-1);
+  add("text", { x: x(points.length - 1) + 10, y: y(last.overall) + 4, class: "end-label" }).textContent = last.overall.toFixed(1);
+  box.replaceChildren(svg, tip);
+}
+
+// "Up 0.6 since last time": this session against the one before it, for the same job.
+function compareWithLast() {
+  const now = sessionScores(iv);
+  const past = (activeJob()?.interviews || []).filter((x) => x.id !== iv.sessionId && (x.date || 0) < (iv.date || Date.now())).map(sessionScores).filter(Boolean);
+  const prev = past.at(-1);
+  const box = $("#iv-compare");
+  box.hidden = !(now && prev);
+  if (!now || !prev) return;
+  const d = Math.round((now.overall - prev.overall) * 10) / 10;
+  const moves = RUBRIC.map(([k, name]) => ({ name, d: Math.round((now.rubric[k] - prev.rubric[k]) * 10) / 10 })).sort((a, b) => b.d - a.d);
+  const best = moves[0];
+  const head = d > 0 ? `Up ${d.toFixed(1)} since last time` : d < 0 ? `Down ${Math.abs(d).toFixed(1)} since last time` : "Level with last time";
+  box.textContent = `${head} (${prev.overall.toFixed(1)} → ${now.overall.toFixed(1)}).${best.d > 0 ? ` ${best.name} improved most.` : ""}`;
+  box.classList.toggle("up", d > 0);
+}
+
 // Past interviews for the current job, on the interview setup screen.
 function renderHistory() {
   const job = activeJob();
   const past = (job?.interviews || []).filter((x) => x.feedback.some(Boolean)).slice().reverse();
   $("#iv-history").hidden = past.length === 0;
+  const points = past.slice().reverse().map(sessionScores).filter(Boolean).slice(-12);
+  renderTrend(points);
+  const first = points[0], latest = points.at(-1);
+  $("#iv-trend-note").textContent = points.length >= 2 ? `${first.overall.toFixed(1)} → ${latest.overall.toFixed(1)} over ${points.length} sessions` : "";
   $(".steps-panel").hidden = past.length > 0;
   $("#iv-history-list").replaceChildren(...past.slice(0, 6).map((x) => {
-    const scores = x.feedback.filter(Boolean).map((f) => f.average);
-    const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+    const scores = x.feedback.filter(Boolean);
+    const avg = sessionScores(x)?.overall || 0; // the same rounding as the summary, so the numbers always match
     const b = el("button", "hist-row");
     b.type = "button";
     const when = new Date(x.date || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     b.append(el("span", "hist-date", when), el("span", "hist-what", `${x.type[0]?.toUpperCase() || ""}${x.type.slice(1)} · ${scores.length} of ${x.questions.length} answered`), el("span", "score-chip", avg.toFixed(1)));
     b.addEventListener("click", () => {
-      Object.assign(iv, { questions: x.questions, answers: x.answers, feedback: x.feedback, followUps: x.followUps || [], delivery: x.delivery || [], role: x.role, type: x.type, i: x.questions.length - 1, sessionId: x.id, date: x.date, finished: true });
+      Object.assign(iv, { questions: x.questions, answers: x.answers, feedback: x.feedback, followUps: x.followUps || [], delivery: x.delivery || [], times: x.times || [], role: x.role, type: x.type, i: x.questions.length - 1, sessionId: x.id, date: x.date, finished: true });
       ivShow("summary", "forward", renderSummary);
     });
     return b;
   }));
+}
+
+// ---------- story bank ----------
+let editingStory = "";
+const storyList = () => store?.stories || [];
+
+function renderStories() {
+  const list = $("#story-list");
+  const stories = storyList().slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (!stories.length) {
+    list.replaceChildren(el("p", "story-hint", "No stories yet. Most interviews draw on 6–8 good stories: a hard problem, a conflict, a failure, a win, leading something, learning fast. Write one on the right, or save a strong answer from a mock interview."));
+    return;
+  }
+  list.replaceChildren(...stories.map((st, n) => {
+    const b = el("button", `story-card cascade${st.id === editingStory ? " on" : ""}`);
+    b.type = "button";
+    b.style.setProperty("--i", String(n));
+    b.append(el("b", "", st.title || "Untitled story"), el("span", "", st.text.split("\n").find((l) => l.trim()) || ""));
+    if (st.tags.length) { const t = el("span", "story-tags"); for (const tag of st.tags) t.append(el("i", "", tag)); b.append(t); }
+    b.addEventListener("click", () => editStory(st.id));
+    return b;
+  }));
+  play(list);
+}
+
+function editStory(id, prefill) {
+  editingStory = id || "";
+  const st = storyList().find((x) => x.id === id) || prefill || { title: "", text: "", tags: [] };
+  $("#story-title").value = st.title;
+  $("#story-text").value = st.text;
+  $("#story-tags").value = (st.tags || []).join(", ");
+  $("#story-delete").hidden = !id;
+  setStatus("#story-status", "");
+  renderStories();
+  $(id || prefill ? "#story-text" : "#story-title").focus();
+}
+
+async function saveStory(event) {
+  event.preventDefault();
+  const title = $("#story-title").value.trim();
+  const text = $("#story-text").value.trim();
+  if (!title || !text) return setStatus("#story-status", "Give the story a title and write it out.", true);
+  const tags = $("#story-tags").value.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 8);
+  const now = Date.now();
+  let st = storyList().find((x) => x.id === editingStory);
+  if (!st) { st = { id: newId(), createdAt: now }; store.stories.push(st); editingStory = st.id; }
+  Object.assign(st, { title, text, tags, updatedAt: now });
+  await saveNow();
+  $("#story-delete").hidden = false;
+  setStatus("#story-status", "Saved. It will show up in interview hints when a question fits.");
+  renderStories();
+}
+
+async function deleteStory() {
+  const st = storyList().find((x) => x.id === editingStory);
+  if (!st || !confirm(`Delete “${st.title}”?`)) return;
+  store.stories = storyList().filter((x) => x.id !== st.id);
+  await saveNow();
+  editStory("");
+}
+
+function openStories(prefill) {
+  go("stories", () => { if (prefill) editStory("", prefill); else renderStories(); });
+}
+
+// From a feedback screen: this answer (and the reply to its follow-up) becomes a story draft.
+function saveAnswerAsStory() {
+  const q = iv.questions[iv.i];
+  const fu = iv.followUps[iv.i];
+  const text = [iv.answers[iv.i], fu?.answer].filter(Boolean).join("\n\n");
+  const title = text.split(/\s+/).slice(0, 7).join(" ").replace(/[.,;:]$/, "");
+  openStories({ title, text, tags: (q.keywords || []).slice(0, 3) });
+}
+
+// In the interview hints: the saved stories that fit this question.
+async function showFittingStories(q) {
+  const box = $("#iv-stories");
+  box.hidden = true;
+  if (!storyList().length) return;
+  let matches = [];
+  try { matches = await call("matchStories", { question: q.question, keywords: q.keywords || [], stories: storyList() }); } catch { return; }
+  if (iv.questions[iv.i] !== q) return; // moved on meanwhile
+  $("#iv-stories-list").replaceChildren(...matches.map((m) => {
+    const st = storyList().find((x) => x.id === m.id);
+    const d = el("details", "story-fit");
+    const sum = el("summary");
+    sum.append(el("b", "", m.title), el("small", "", `matches ${m.shared.join(", ")}`));
+    d.append(sum, el("p", "", st?.text || ""));
+    return d;
+  }));
+  box.hidden = matches.length === 0;
 }
 
 // ---------- shared ----------
@@ -1651,7 +1843,7 @@ function chevron() {
 
 // ---------- wire up ----------
 document.documentElement.dataset.platform = window.prepd.platform;
-const OPEN = { fit: () => openFit(), interview: () => openInterview(), chat: () => openChat() };
+const OPEN = { fit: () => openFit(), interview: () => openInterview(), chat: () => openChat(), stories: () => openStories() };
 for (const b of $$("[data-go]")) b.addEventListener("click", () => (OPEN[b.dataset.go] || (() => go(b.dataset.go)))());
 for (const b of $$("[data-resume]")) b.addEventListener("click", () => choose("data-resume", b.dataset.resume, resumeViews));
 for (const b of $$("[data-job]")) b.addEventListener("click", () => choose("data-job", b.dataset.job, jobViews));
@@ -1721,5 +1913,9 @@ window.addEventListener("resize", placeThumbs);
 document.fonts.ready.then(placeThumbs); // widths change once the system font is ready
 placeThumbs();
 $("#forget").addEventListener("click", forgetEverything);
+$("#story-edit").addEventListener("submit", saveStory);
+$("#story-new").addEventListener("click", () => editStory(""));
+$("#story-delete").addEventListener("click", deleteStory);
+$("#iv-save-story").addEventListener("click", saveAnswerAsStory);
 addEventListener("beforeunload", () => { if (store && saveTimer) { capture(); call("saveData", { json: JSON.stringify(store) }); } });
 loadSaved().finally(loadProviders);

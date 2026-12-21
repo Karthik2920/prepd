@@ -740,3 +740,51 @@ kbd { font: 12px var(--mono); padding: 2px 7px; border-radius: 6px; border: 1px 
 #iv-warn + #iv-delivery, #iv-warn:not([hidden]) ~ #iv-delivery { margin-top: 0; }
 .delivery h3 { font-family: inherit; font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--mute); line-height: 1.4; }
 .delivery ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14.5px; }
+
+/* ---------- timer and progress ---------- */
+.timer { font-variant-numeric: tabular-nums; transition: color 0.3s; }
+.timer.warn { color: var(--mid); font-weight: 600; }
+.timer.over { color: var(--bad); font-weight: 600; }
+.time-note { font-size: 14px; color: var(--mid); background: var(--mid-bg); border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
+.hist-head { display: flex; justify-content: space-between; align-items: baseline; width: 100%; }
+.trend { position: relative; width: 100%; }
+.trend-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.trend .grid { stroke: rgba(var(--t), 0.1); stroke-width: 1; }
+.trend .axis { fill: var(--mute); font-size: 13px; }
+.trend .line { fill: none; stroke: var(--chart); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend .dot { fill: var(--chart); stroke: var(--bg); stroke-width: 2; } /* a 2px ring of the surface around each point */
+.trend .hit { fill: transparent; cursor: pointer; }
+.trend .pt:focus { outline: none; }
+.trend .pt:focus .dot, .trend .pt:hover .dot { r: 6; }
+.trend .end-label { fill: var(--ink); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.trend-tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); background: var(--ink); color: var(--bg); font-size: 12.5px; padding: 5px 9px; border-radius: 8px; white-space: nowrap; pointer-events: none; }
+.compare { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 10px; }
+.compare.up { color: var(--ok); }
+:root { --chart: #f26a1f; }
+:root[data-scheme="light"] { --chart: #e2621a; }
+
+/* ---------- story bank ---------- */
+.stories-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); grid-template-rows: minmax(0, 1fr); gap: 16px; }
+.story-list { display: flex; flex-direction: column; gap: 8px; overflow: auto; min-height: 0; padding: 14px; }
+.story-hint { color: var(--mute); font-size: 14.5px; line-height: 1.55; padding: 8px; }
+.story-card { display: flex; flex-direction: column; gap: 4px; text-align: left; border: 1px solid transparent; border-radius: 12px; background: var(--card); color: var(--ink); padding: 12px 14px; cursor: pointer; transition: background 0.2s, border-color 0.2s; }
+.story-card:hover { background: rgba(var(--t), 0.1); }
+.story-card.on { border-color: rgba(255, 122, 46, 0.5); background: rgba(255, 122, 46, 0.08); }
+.story-card b { font-weight: 600; }
+.story-card > span:not(.story-tags) { color: var(--mute); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.story-tags i { font-style: normal; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: rgba(255, 140, 60, 0.13); color: var(--accent-soft); }
+.story-edit { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.story-edit input { min-height: 42px; border: 0; border-radius: 10px; padding: 0 14px; font: inherit; color: var(--ink); background: rgba(var(--t), 0.045); box-shadow: inset 0 0 0 1px rgba(var(--t), 0.09); }
+.story-edit textarea { flex: 1; min-height: 120px; }
+.story-edit .field-label { margin-top: 4px; font-size: 14px; }
+.story-actions { display: flex; align-items: center; gap: 14px; margin-top: 6px; }
+.story-actions .status { flex: 1; }
+.save-story { align-self: flex-start; margin-top: 4px; }
+.fit-stories { display: flex; flex-direction: column; gap: 6px; }
+.story-fit { background: var(--card); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.story-fit summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.story-fit summary::-webkit-details-marker { display: none; }
+.story-fit small { color: var(--mute); font-size: 12px; white-space: nowrap; }
+.story-fit p { margin-top: 6px; color: var(--ink-2); white-space: pre-line; }
+@media (max-width: 860px) { .stories-grid { grid-template-columns: minmax(0, 1fr); } }
