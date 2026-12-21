@@ -12,10 +12,17 @@ import { extractResumeText } from "../engine/extract/resume-file.js";
 import { fetchJobPosting } from "../engine/extract/job-page.js";
 import { openJobPage, captureJobPage, closeJobPage, onJobPageChange } from "./job-browser.js";
 import { micAccess, prepareVoice, transcribeAudio, onVoiceChange, stopVoice } from "./voice.js";
+import { readStore, writeStore, deleteStore } from "../engine/store.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(here, "..", "ui");
 const UI_URL = pathToFileURL(UI_DIR).href;
+
+// Saved work lives in one file in the app's private folder. The smoke test uses a throwaway file,
+// so testing never touches the user's real data.
+const dataFile = () => (SMOKE ? path.join(tmpdir(), `prepd-smoke-${process.pid}.json`) : path.join(app.getPath("userData"), "prepd-data.json"));
+let saving = Promise.resolve(); // one write at a time, in order
+const saveData = (json) => (saving = saving.catch(() => {}).then(() => writeStore(dataFile(), JSON.parse(json)).then(() => true)));
 
 // Everything the window is allowed to ask for. Nothing else exists on the other side.
 const API = {
@@ -34,6 +41,13 @@ const API = {
   micAccess: () => micAccess(),
   prepareVoice: () => prepareVoice(),
   transcribe: ({ audio }) => transcribeAudio({ audio }),
+  // Saved work: the window sends the whole store as JSON text; the engine cleans it before writing.
+  loadData: () => readStore(dataFile()),
+  saveData: ({ json }) => {
+    if (typeof json !== "string" || json.length > 9_000_000) throw Object.assign(new Error("Couldn't save."), { code: "bad_input" });
+    return saveData(json);
+  },
+  forgetData: () => (saving = saving.catch(() => {}).then(() => deleteStore(dataFile())).then(() => true)),
   analyzeFit,
   generateQuestions,
   getFeedback,
@@ -157,6 +171,7 @@ function runSmokeTest(win) {
     try {
       const { mkdir } = await import("node:fs/promises");
       await mkdir(dir, { recursive: true });
+      await deleteStore(dataFile()); // start the run with nothing saved
       await waitFor(() => js(`document.querySelector("#provider option[value=mock]") !== null`));
       await shot("0-setup-empty");
       // Pick the built-in practice AI the way the page does it: through the hidden select.
@@ -280,6 +295,44 @@ function runSmokeTest(win) {
       console.log("SMOKE new chat:", await js(`document.querySelectorAll(".msg").length + " messages, starters shown: " + !document.querySelector("#chat-starters").hidden`));
       nativeTheme.themeSource = "light";
 
+      // Saving: everything above is on disk; reopen the window and it all comes back.
+      await new Promise((r) => setTimeout(r, 1200)); // let the last save land
+      const disk = await readStore(dataFile());
+      const job = disk.jobs[0];
+      console.log("SMOKE saved:", `${disk.jobs.length} job "${job?.company}", resume ${disk.resume.text.length} chars, ${job?.interviews.length} interview(s) finished=${job?.interviews[0]?.finished}, fit ${job?.fit ? "yes" : "no"}, ${job?.chats.length} chat(s) with ${job?.chats.at(-1)?.messages.length ?? 0} messages`);
+      win.webContents.reload();
+      await new Promise((r) => win.webContents.once("did-finish-load", r));
+      await waitFor(() => js(`document.querySelector("#jd").value.length > 100 && document.querySelectorAll(".job-chip").length > 0`));
+      await new Promise((r) => setTimeout(r, 1500));
+      console.log("SMOKE restored:", await js(`["resume " + document.querySelector("#resume").value.length + " chars",
+        "headline " + document.querySelector("#setup-title").textContent,
+        "chips " + [...document.querySelectorAll(".job-chip")].map(c => c.textContent.replace("×", "")).join("/"),
+        "fit nav " + (document.querySelector("[data-go=fit]").disabled ? "locked" : "open")].join(" | ")`));
+      await shot("14-setup-restored");
+      await js(`document.querySelector("[data-go=interview]").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-history").hidden`));
+      console.log("SMOKE history:", await js(`[...document.querySelectorAll(".hist-row")].map(r => r.textContent).join(" / ")`));
+      await shot("15-interview-history");
+      await js(`document.querySelector("[data-go=chat]").click(); 1`);
+      await new Promise((r) => setTimeout(r, 900));
+      console.log("SMOKE chat restored:", await js(`document.querySelectorAll(".msg.user").length + " sent, " + document.querySelectorAll(".msg.coach").length + " replies"`));
+      // A second job: New job, paste a description, then switch back to the first.
+      await js(`document.querySelector("[data-go=setup]").click(); 1`);
+      await new Promise((r) => setTimeout(r, 700));
+      await js(`document.querySelector(".job-chip.add").click(); 1`);
+      await new Promise((r) => setTimeout(r, 400));
+      await js(`{ const a = document.querySelector("#jd"); a.value = "Senior Product Manager at Stripe\\n\\nLead payments roadmap. Requirements: 5+ years of product management."; a.dispatchEvent(new Event("input")); } 1`);
+      await new Promise((r) => setTimeout(r, 1200));
+      const two = await js(`[...document.querySelectorAll(".job-pick")].map(b => b.textContent).join(" + ") + " | headline " + document.querySelector("#setup-title").textContent + " | fit nav " + (document.querySelector("[data-go=fit]").disabled ? "locked" : "open")`);
+      await shot("16-two-jobs");
+      await js(`document.querySelector(".job-pick").click(); 1`);
+      await new Promise((r) => setTimeout(r, 900));
+      console.log("SMOKE jobs:", two, "|| back to first:", await js(`document.querySelector("#setup-title").textContent + " jd " + document.querySelector("#jd").value.slice(0, 40)`));
+      // Delete the second job (the page asks first; the test answers yes), then forget everything.
+      await js(`window.confirm = () => true; [...document.querySelectorAll(".job-chip")].find(c => c.textContent.includes("Stripe")).querySelector(".job-del").click(); 1`);
+      await new Promise((r) => setTimeout(r, 700));
+      console.log("SMOKE after delete:", (await readStore(dataFile())).jobs.map((j) => j.company).join(", "));
+
       // Optional: PREPD_SMOKE_URL=<job link> also tries the Job page's link flow (and Prepd's browser for LinkedIn).
       if (process.env.PREPD_SMOKE_URL) {
         nativeTheme.themeSource = "light";
@@ -301,9 +354,11 @@ function runSmokeTest(win) {
       console.log("SMOKE fit title:", await js(`document.querySelector("#fit-title").textContent`));
       console.log("SMOKE page can reach:", await js(`JSON.stringify({ require: typeof require, process: typeof process, bridge: Object.keys(window.prepd) })`));
       console.log("SMOKE screenshots:", dir);
+      await deleteStore(dataFile());
       app.exit(0);
     } catch (err) {
       console.error("SMOKE failed:", err.message);
+      await deleteStore(dataFile()).catch(() => {});
       app.exit(1);
     }
   });

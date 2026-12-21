@@ -27,4 +27,7 @@ contextBridge.exposeInMainWorld("prepd", {
   generateQuestions: call("generateQuestions"),
   getFeedback: call("getFeedback"),
   chat: call("chat"),
+  loadData: call("loadData"),
+  saveData: call("saveData"),
+  forgetData: call("forgetData"),
 });

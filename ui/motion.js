@@ -13,18 +13,30 @@
 
   // Headline: words rise out of a mask and un-blur, one after another.
   // Headlines with a counting number inside are lifted as a whole instead (splitting would copy the number).
+  const splits = new WeakMap(); // heading -> { split, tween } while its words are animating
   function headline(h) {
     if (!ok() || !h || !h.textContent.trim()) return;
+    settle(h);
     if (h.querySelector("[data-count]") || !window.SplitText) {
       gsap.fromTo(h, { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: "expo.out", clearProps: "transform,opacity" });
       return;
     }
     const split = window.SplitText.create(h, { type: "words", mask: "words" });
-    gsap.from(split.words, {
+    const tween = gsap.from(split.words, {
       yPercent: 110, opacity: 0, filter: "blur(6px)", duration: 0.9, ease: "expo.out", stagger: 0.05,
-      // Put the plain text back afterwards, unless the app has already replaced the heading.
-      onComplete: () => { if (h.contains(split.words[0])) split.revert(); },
+      onComplete: () => settle(h),
     });
+    splits.set(h, { split, tween });
+  }
+
+  // Finish a heading's animation now and put its plain text back. The app calls this before it
+  // changes a heading's text, so the animation can never restore old words over new ones.
+  function settle(h) {
+    const live = h && splits.get(h);
+    if (!live) return;
+    splits.delete(h);
+    live.tween.kill();
+    if (h.contains(live.split.words[0])) live.split.revert();
   }
 
   // A page (or interview view) just appeared: sky moves, headline rises, panels float in.
@@ -90,6 +102,6 @@
     });
   }
 
-  window.motion = { page, headline, ring, flare, thinking, pop };
+  window.motion = { page, headline, settle, ring, flare, thinking, pop };
   press();
 })();

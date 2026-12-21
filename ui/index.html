@@ -42,6 +42,7 @@
       <div class="page-head hero">
         <h1 id="setup-title" tabindex="-1">Get ready for <em id="setup-company">your next interview</em>.</h1>
         <p class="lede">Add your resume and the job. Prepd builds every question from both.</p>
+        <div class="jobs" id="jobs" role="group" aria-label="Your saved jobs" hidden></div>
       </div>
 
       <div class="page-body setup-cols">
@@ -141,7 +142,7 @@
         </p>
         <button type="button" class="btn cta" id="go-interview" disabled>Start mock interview <span class="arrow" aria-hidden="true">→</span></button>
       </div>
-      <p class="privacy"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>Your resume stays on this Mac. Its text goes only to the AI you pick.</p>
+      <p class="privacy"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>Your work is saved on this Mac. Text goes only to the AI you pick. <button type="button" class="link inline quiet" id="forget">Delete my saved data</button></p>
     </section>
 
     <!-- ================= Page 3: Fit ================= -->
@@ -247,6 +248,10 @@
               <button type="button" data-ivcount="8" aria-pressed="false">8</button>
             </div>
             <p class="dim small" id="iv-count-note"></p>
+          </div>
+          <div class="panel history" id="iv-history" hidden>
+            <p class="eyebrow">Past practice for this job</p>
+            <div class="hist-list" id="iv-history-list"></div>
           </div>
           <div class="panel steps-panel">
             <ol class="steps3">

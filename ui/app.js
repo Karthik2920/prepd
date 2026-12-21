@@ -2,7 +2,7 @@
 // All AI and web text is shown with textContent, never as HTML, so it can't inject markup or scripts.
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
-const state = { page: "setup", fit: null, fitKey: "", fitRunning: false, busy: false };
+const state = { page: "setup", fit: null, fitKey: "", fitRunning: false, busy: false, jobSource: null };
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches; // the Mac's "Reduce motion" setting
 
 // Make an element with optional class and text.
@@ -142,8 +142,10 @@ async function loadProviders() {
     opt.value = p.id;
     return opt;
   }));
-  const real = ready.find((p) => p.id !== "mock"); // prefer a real AI when one is signed in
-  if (real) $("#provider").value = real.id;
+  // The AI saved last time, if it's still signed in; otherwise prefer a real AI over practice mode.
+  const saved = ready.find((p) => p.id === store?.provider);
+  const real = ready.find((p) => p.id !== "mock");
+  if (saved || real) $("#provider").value = (saved || real).id;
   renderAiCards();
   providerChanged();
 }
@@ -220,9 +222,10 @@ function companyOf(jd) {
 
 function updateHeadline() {
   const company = companyOf($("#jd").value);
-  const target = $("#setup-company");
   const text = company || "your next interview";
-  if (target.textContent !== text) target.textContent = text;
+  if ($("#setup-company").textContent === text) return;
+  window.motion?.settle($("#setup-title")); // finish any word animation first, or it would put the old name back
+  $("#setup-company").textContent = text;
 }
 
 // ---------- page 1: resume ----------
@@ -270,6 +273,7 @@ async function fetchJob(event) {
   try {
     const job = await call("fetchJob", { url });
     $("#jd").value = job.text;
+    state.jobSource = { host: job.host, url: job.url };
     const src = $("#job-source");
     src.replaceChildren(
       document.createTextNode(`Read from ${job.host}${job.source === "structured" ? " (the posting's own data)" : ""}. Check it, then `),
@@ -339,6 +343,7 @@ async function useJob() {
   try {
     const job = await call("captureJobPage");
     $("#jd").value = job.text;
+    state.jobSource = { host: job.host, url: job.url };
     const src = $("#job-source");
     src.replaceChildren(document.createTextNode(`Read from ${job.host} (the page you opened in Prepd). Check it, then `), webLink(job.url, "open the original ›"));
     src.hidden = false;
@@ -355,7 +360,7 @@ async function useJob() {
 }
 
 // ---------- page 4: mock interview ----------
-const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], hideHints: false };
+const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], hideHints: false, sessionId: "", date: 0, finished: false };
 const RUBRIC = [
   ["relevance", "Answers the question"],
   ["structure", "Structure (STAR)"],
@@ -409,7 +414,8 @@ async function startInterview() {
   try {
     const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, provider });
     if (!out.input_ok) return setStatus("#iv-setup-status", out.input_problem, true);
-    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [] });
+    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], sessionId: newId(), date: Date.now(), finished: false });
+    saveSoon();
     stop();
     ivShow("question", "forward", renderQuestion);
   } catch (err) {
@@ -486,6 +492,7 @@ async function submitAnswer() {
   try {
     const fb = await call("getFeedback", { resume: $("#resume").value, jd: $("#jd").value, question: q.question, answer, provider });
     iv.feedback[iv.i] = fb;
+    saveSoon();
     stop();
     const reveal = () => { renderFeedback(fb); $("#iv-answer-view").hidden = true; $("#iv-feedback-view").hidden = false; window.motion?.page("interview", $("#iv-feedback-view")); window.motion?.flare(); };
     transition(reveal);
@@ -763,6 +770,7 @@ function summarize() {
 }
 
 function renderSummary() {
+  if (iv.sessionId && !iv.finished) { iv.finished = true; saveSoon(); }
   const sum = summarize();
   const title = $("#iv-sum-title");
   if (!sum.done.length) {
@@ -841,7 +849,7 @@ function openInterview() {
 
 // ---------- page 5: coach chat ----------
 // The conversation lives only in memory: it's gone when Prepd closes.
-const chat = { messages: [], busy: false };
+const chat = { messages: [], busy: false, sessionId: "", date: 0 };
 const shorten = (s, n = 64) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")}…` : s);
 
 // Starter questions: from your fit gaps and interview first, then general ones.
@@ -987,6 +995,8 @@ async function sendChat(text) {
     });
     const m = { role: "assistant", content: out.reply, follow_ups: out.follow_ups, unverified: out.unverified_numbers };
     chat.messages.push(m);
+    if (!chat.sessionId) { chat.sessionId = newId(); chat.date = Date.now(); }
+    saveSoon();
     typing.remove();
     renderCoachMessage(m);
   } catch (err) {
@@ -1015,7 +1025,10 @@ function chatInputChanged() {
 
 function newChat() {
   cancelRecording();
+  saveNow();
   chat.messages = [];
+  chat.sessionId = "";
+  chat.date = 0;
   for (const n of $$("#chat-log > :not(#chat-starters)")) n.remove();
   $("#chat-starters").hidden = false;
   $("#page-chat").classList.remove("chatting");
@@ -1023,6 +1036,214 @@ function newChat() {
   setStatus("#chat-status", "");
   renderStarters();
   $("#chat-input").focus();
+}
+
+// ---------- saved work: resume, jobs, interviews and chats, kept on this Mac ----------
+// `store` mirrors the saved file. The page is the working copy: capture() copies the page into the
+// store, restore functions copy a job back onto the page. Nothing is saved until the saved file has
+// been loaded, so the empty page at startup can never overwrite real data.
+let store = null;
+let saveTimer = 0;
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+const activeJob = () => store?.jobs.find((j) => j.id === store.activeJobId) || null;
+const jobLabel = (j) => j.company || (j.title || "").slice(0, 40) || "Untitled job";
+
+// Wait for a pause in changes (0.6 s), then write once.
+function saveSoon() {
+  if (!store) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 600);
+}
+
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (!store) return;
+  capture();
+  try {
+    await call("saveData", { json: JSON.stringify(store) });
+  } catch (err) {
+    setStatus("#resume-status", `Couldn't save your work: ${err.message}`, true);
+  }
+  renderJobs();
+}
+
+// Copy the page into the store.
+function capture() {
+  const resume = $("#resume").value;
+  const fileShown = !$("#file-card").hidden;
+  store.resume = { text: resume, fileName: fileShown ? $("#file-name").textContent : "", detail: fileShown ? $("#file-detail").textContent : "" };
+  store.provider = $("#provider").value || store.provider;
+  const jd = $("#jd").value;
+  let job = activeJob();
+  if (!job && jd.trim()) { // a job is created the moment its description appears
+    job = { id: newId(), createdAt: Date.now(), interviews: [], chats: [] };
+    store.jobs.push(job);
+    store.activeJobId = job.id;
+  }
+  if (!job) return;
+  Object.assign(job, { jd, title: firstLine(jd), company: companyOf(jd), source: state.jobSource || null, updatedAt: Date.now(), fit: state.fit, fitKey: state.fitKey });
+  if (iv.questions.length && iv.sessionId) {
+    const record = { id: iv.sessionId, date: iv.date, type: iv.type, count: iv.questions.length, role: iv.role, questions: iv.questions, answers: iv.answers, feedback: iv.feedback, finished: Boolean(iv.finished) };
+    const at = job.interviews.findIndex((x) => x.id === iv.sessionId);
+    if (at >= 0) job.interviews[at] = record; else job.interviews.push(record);
+  }
+  if (chat.messages.length) {
+    if (!chat.sessionId) chat.sessionId = newId();
+    const record = { id: chat.sessionId, date: chat.date || Date.now(), messages: chat.messages };
+    const at = job.chats.findIndex((x) => x.id === chat.sessionId);
+    if (at >= 0) job.chats[at] = record; else job.chats.push(record);
+  }
+}
+
+async function loadSaved() {
+  let saved;
+  try {
+    saved = await call("loadData");
+  } catch (err) {
+    setStatus("#resume-status", `Couldn't open your saved work: ${err.message}`, true);
+    saved = null;
+  }
+  store = saved || { version: 1, resume: { text: "", fileName: "", detail: "" }, jobs: [], activeJobId: "", provider: "" };
+  if (store.resume.text) {
+    $("#resume").value = store.resume.text;
+    if (store.resume.fileName) {
+      $("#file-name").textContent = store.resume.fileName;
+      $("#file-detail").textContent = store.resume.detail;
+      $("#drop").hidden = true;
+      $("#file-card").hidden = false;
+    } else {
+      choose("data-resume", "paste", resumeViews);
+    }
+  }
+  if (store.provider) pickProvider(store.provider);
+  showJob(activeJob());
+  renderJobs();
+}
+
+// Put one job (or a blank new one) on the page: its description, fit, interviews and chat.
+function showJob(job) {
+  cancelRecording();
+  $("#jd").value = job?.jd || "";
+  state.jobSource = job?.source || null;
+  const src = $("#job-source");
+  src.hidden = !state.jobSource?.url;
+  if (state.jobSource?.url) src.replaceChildren(document.createTextNode(`Read from ${state.jobSource.host}. Check it, then `), webLink(state.jobSource.url, "open the original ›"));
+  choose("data-job", "paste", jobViews);
+  setStatus("#job-status", "");
+  // Fit
+  state.fit = job?.fit || null;
+  state.fitKey = job?.fitKey || "";
+  if (state.fit) { renderFit(); fitView("result"); } else fitView("empty");
+  // Interview: back to its setup, with this job's history
+  Object.assign(iv, { questions: [], answers: [], feedback: [], i: 0, role: "", sessionId: "", date: 0, finished: false });
+  $("#iv-setup").hidden = false; $("#iv-question").hidden = true; $("#iv-summary").hidden = true;
+  renderHistory();
+  // Chat: the most recent conversation for this job
+  const last = job?.chats.at(-1);
+  restoreChat(last);
+  update();
+}
+
+function restoreChat(saved) {
+  chat.messages = [];
+  chat.sessionId = saved?.id || "";
+  chat.date = saved?.date || 0;
+  for (const n of $$("#chat-log > :not(#chat-starters)")) n.remove();
+  const msgs = saved?.messages || [];
+  msgs.forEach((m, n) => {
+    const msg = { role: m.role, content: m.content, follow_ups: n === msgs.length - 1 ? m.follow_ups || [] : [], unverified: m.unverified || [] };
+    chat.messages.push(msg);
+    if (m.role === "user") renderUserMessage(m.content); else renderCoachMessage(msg);
+  });
+  const has = msgs.length > 0;
+  $("#chat-starters").hidden = has;
+  $("#page-chat").classList.toggle("chatting", has);
+  $("#chat-new").hidden = !has;
+  if (!has) renderStarters();
+}
+
+async function switchJob(id) {
+  if (store.activeJobId === id) return;
+  await saveNow();
+  store.activeJobId = id;
+  showJob(activeJob());
+  renderJobs();
+  saveSoon();
+  play($("#page-setup .setup-cols"));
+}
+
+async function newJob() {
+  await saveNow();
+  store.activeJobId = "";
+  showJob(null);
+  renderJobs();
+  choose("data-job", "paste", jobViews);
+  $("#jd").focus();
+}
+
+async function deleteJob(id) {
+  const job = store.jobs.find((j) => j.id === id);
+  if (!job) return;
+  const n = job.interviews.length;
+  if (!confirm(`Delete “${jobLabel(job)}”${n ? ` and its ${n} ${n === 1 ? "interview" : "interviews"}` : ""}? This can't be undone.`)) return;
+  store.jobs = store.jobs.filter((j) => j.id !== id);
+  if (store.activeJobId === id) { store.activeJobId = store.jobs.at(-1)?.id || ""; showJob(activeJob()); }
+  renderJobs();
+  await call("saveData", { json: JSON.stringify(store) }).catch(() => {});
+}
+
+async function forgetEverything() {
+  if (!confirm("Delete everything Prepd has saved on this Mac: your resume, every job, interview and chat? This can't be undone.")) return;
+  clearTimeout(saveTimer);
+  store = null; // nothing may be saved after this
+  await call("forgetData").catch(() => {});
+  location.reload();
+}
+
+// The job chips on Setup: one per saved job, plus "New job".
+function renderJobs() {
+  const box = $("#jobs");
+  if (!store) return;
+  box.hidden = store.jobs.length === 0;
+  const chips = store.jobs.map((j) => {
+    const wrap = el("span", `job-chip${j.id === store.activeJobId ? " on" : ""}`);
+    const b = el("button", "job-pick", jobLabel(j));
+    b.type = "button";
+    b.title = j.title || "";
+    b.setAttribute("aria-pressed", String(j.id === store.activeJobId));
+    b.addEventListener("click", () => switchJob(j.id));
+    const x = el("button", "job-del", "×");
+    x.type = "button";
+    x.setAttribute("aria-label", `Delete ${jobLabel(j)}`);
+    x.addEventListener("click", () => deleteJob(j.id));
+    wrap.append(b, x);
+    return wrap;
+  });
+  const add = el("button", `job-chip add${store.activeJobId ? "" : " on"}`, "+ New job");
+  add.type = "button";
+  add.addEventListener("click", newJob);
+  box.replaceChildren(el("span", "jobs-label", "Your jobs"), ...chips, add);
+}
+
+// Past interviews for the current job, on the interview setup screen.
+function renderHistory() {
+  const job = activeJob();
+  const past = (job?.interviews || []).filter((x) => x.feedback.some(Boolean)).slice().reverse();
+  $("#iv-history").hidden = past.length === 0;
+  $(".steps-panel").hidden = past.length > 0;
+  $("#iv-history-list").replaceChildren(...past.slice(0, 6).map((x) => {
+    const scores = x.feedback.filter(Boolean).map((f) => f.average);
+    const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+    const b = el("button", "hist-row");
+    b.type = "button";
+    const when = new Date(x.date || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    b.append(el("span", "hist-date", when), el("span", "hist-what", `${x.type[0]?.toUpperCase() || ""}${x.type.slice(1)} · ${scores.length} of ${x.questions.length} answered`), el("span", "score-chip", avg.toFixed(1)));
+    b.addEventListener("click", () => {
+      Object.assign(iv, { questions: x.questions, answers: x.answers, feedback: x.feedback, role: x.role, type: x.type, i: x.questions.length - 1, sessionId: x.id, date: x.date, finished: true });
+      ivShow("summary", "forward", renderSummary);
+    });
+    return b;
+  }));
 }
 
 // ---------- shared ----------
@@ -1039,6 +1260,7 @@ function update() {
   $("#also-links").hidden = !ready;
   updateHeadline();
   if (state.page === "fit") $("#fit-stale").hidden = !state.fit || state.fitKey === fitKey();
+  saveSoon();
 }
 
 async function loadSample() {
@@ -1046,6 +1268,7 @@ async function loadSample() {
   $("#resume").value = resume;
   $("#jd").value = jd;
   $("#job-source").hidden = true;
+  state.jobSource = null;
   resetUpload();
   choose("data-resume", "paste", resumeViews);
   choose("data-job", "paste", jobViews);
@@ -1092,6 +1315,7 @@ async function runFit() {
     if (!fit.input_ok) return setStatus("#fit-status", fit.input_problem, true);
     state.fit = { ...fit, role: firstLine(jd) };
     state.fitKey = `${resume.trim()}\u0000${jd.trim()}`;
+    saveSoon();
     renderFit();
     stopThinking();
     if (chat.messages.length === 0) renderStarters(); // the chat's starters can use the gaps now
@@ -1323,7 +1547,7 @@ for (const type of ["dragover", "drop"]) window.addEventListener(type, (e) => e.
 $("#review").addEventListener("click", () => { choose("data-resume", "paste", resumeViews); $("#resume").focus(); });
 
 $("#resume").addEventListener("input", update);
-$("#jd").addEventListener("input", () => { $("#job-source").hidden = true; update(); });
+$("#jd").addEventListener("input", () => { $("#job-source").hidden = true; state.jobSource = null; update(); });
 $("#provider").addEventListener("change", providerChanged);
 $("#link-form").addEventListener("submit", (e) => { $("#browser-card").classList.remove("done"); fetchJob(e); });
 $("#browser-open").addEventListener("click", () => openBrowser());
@@ -1352,7 +1576,7 @@ $("#iv-recorder").addEventListener("keydown", (e) => { if (e.key === "Escape") {
 $("#iv-hints-toggle").addEventListener("click", () => { iv.hideHints = !iv.hideHints; applyHints(); if (!iv.hideHints) play($("#iv-hints-body")); });
 window.prepd.onVoice(onVoice);
 $("#iv-right").addEventListener("click", ivRight);
-$("#iv-again").addEventListener("click", () => ivShow("setup", "back", () => { iv.questions = []; renderSetupNotes(); }));
+$("#iv-again").addEventListener("click", () => ivShow("setup", "back", () => { Object.assign(iv, { questions: [], answers: [], feedback: [], sessionId: "", finished: false }); renderSetupNotes(); renderHistory(); }));
 $("#iv-copy").addEventListener("click", copyReport);
 $("#to-interview").addEventListener("click", openInterview);
 // Coach chat
@@ -1371,4 +1595,6 @@ renderSetupNotes();
 window.addEventListener("resize", placeThumbs);
 document.fonts.ready.then(placeThumbs); // widths change once the system font is ready
 placeThumbs();
-loadProviders();
+$("#forget").addEventListener("click", forgetEverything);
+addEventListener("beforeunload", () => { if (store && saveTimer) { capture(); call("saveData", { json: JSON.stringify(store) }); } });
+loadSaved().finally(loadProviders);
