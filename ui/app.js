@@ -2,7 +2,7 @@
 // All AI and web text is shown with textContent, never as HTML, so it can't inject markup or scripts.
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
-const state = { page: "resume", fit: null, busy: false };
+const state = { page: "resume", fit: null, fitKey: "", fitRunning: false, busy: false };
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches; // the Mac's "Reduce motion" setting
 
 // Make an element with optional class and text.
@@ -91,6 +91,14 @@ function countUp(node) {
 }
 
 // ---------- pages ----------
+// Run `change` as an animated page change (or straight away with "Reduce motion" on). Returns a promise that
+// settles when it's on screen. If a newer change starts first, the browser cancels this one: that's expected.
+function transition(change) {
+  if (!document.startViewTransition || calm()) { change(); return Promise.resolve(); }
+  const t = document.startViewTransition(change);
+  t.ready.catch(() => {});
+  return t.finished.catch(() => {});
+}
 const ORDER = ["resume", "job", "fit", "interview", "chat"];
 
 function go(page, after) {
@@ -110,7 +118,7 @@ function go(page, after) {
   };
   // Slide forward or back, like turning pages. The browser animates between the two snapshots.
   document.documentElement.dataset.dir = ORDER.indexOf(page) < ORDER.indexOf(from) ? "back" : "forward";
-  if (page !== from && document.startViewTransition && !calm()) document.startViewTransition(swap);
+  if (page !== from) transition(swap);
   else swap();
 }
 
@@ -291,8 +299,7 @@ function ivShow(view, dir = "forward", change) {
     focusHeading("#page-interview");
   };
   document.documentElement.dataset.dir = dir;
-  if (document.startViewTransition && !calm()) document.startViewTransition(swap);
-  else swap();
+  transition(swap);
 }
 
 function ivSetOption(attr, value) {
@@ -394,8 +401,7 @@ async function submitAnswer() {
     iv.feedback[iv.i] = fb;
     stop();
     const reveal = () => { renderFeedback(fb); $("#iv-answer-view").hidden = true; $("#iv-feedback-view").hidden = false; };
-    if (document.startViewTransition && !calm()) document.startViewTransition(reveal);
-    else reveal();
+    transition(reveal);
   } catch (err) {
     setStatus("#iv-status", err.message, true);
   } finally {
@@ -469,8 +475,7 @@ function ivLeft() {
   const action = $("#iv-left").dataset.action;
   if (action === "retry") {
     const back = () => { $("#iv-feedback-view").hidden = true; $("#iv-answer-view").hidden = false; renderQuestion(); };
-    if (document.startViewTransition && !calm()) document.startViewTransition(back);
-    else back();
+    transition(back);
     return;
   }
   iv.feedback[iv.i] = null; // skipped
@@ -939,8 +944,12 @@ function update() {
   const hasResume = Boolean($("#resume").value.trim());
   const hasJob = Boolean($("#jd").value.trim());
   $("#to-job").disabled = !hasResume;
-  $("[data-go=interview]").disabled = !(hasResume && hasJob);
-  $("#analyze").disabled = state.busy || !hasResume || !hasJob || !$("#provider").value;
+  // Once both are in, every feature is open, in any order.
+  const ready = hasResume && hasJob;
+  for (const sel of ["[data-go=fit]", "[data-go=interview]", "#analyze", "#go-interview", "#go-chat"]) $(sel).disabled = !ready;
+  for (const sel of ["[data-go=fit]", "[data-go=interview]"]) $(sel).title = ready ? "" : "Add your resume and the job first";
+  $("#ready-note").textContent = ready ? "" : "Add the job to open Fit, Interview and Chat.";
+  if (state.page === "fit") $("#fit-stale").hidden = !state.fit || state.fitKey === fitKey();
 }
 
 async function loadSample() {
@@ -955,33 +964,60 @@ async function loadSample() {
   update();
 }
 
-async function analyze() {
-  if (!$("#resume").value.trim()) return go("resume");
+// What the fit was checked against, so Prepd can tell when the resume or job changed since.
+const fitKey = () => `${$("#resume").value.trim()}\u0000${$("#jd").value.trim()}`;
+
+// Show the Fit page's "not checked yet" view or its results.
+function fitView(which) {
+  $("#fit-empty").hidden = which !== "empty";
+  $("#fit-result").hidden = which !== "result";
+  $("#fit-stale").hidden = !state.fit || state.fitKey === fitKey();
+}
+
+// Open Fit from anywhere. With no results yet (or `recheck` and the inputs changed) it runs the check right there.
+function openFit({ recheck = false } = {}) {
+  const run = !state.fit || (recheck && state.fitKey !== fitKey());
+  go("fit", () => {
+    fitView(run ? "empty" : "result");
+    if (run) runFit();
+    else { showTab("overview"); $$("#fit-stats [data-count], #fit-title [data-count]").forEach(countUp); }
+    placeThumbs();
+    focusHeading("#page-fit");
+  });
+}
+
+async function runFit() {
+  if (state.fitRunning) return;
+  const resume = $("#resume").value;
+  const jd = $("#jd").value;
+  if (!resume.trim() || !jd.trim()) return setStatus("#fit-status", "Add your resume and the job first.", true);
   const provider = $("#provider").value;
+  if (!provider) return setStatus("#fit-status", "Pick an AI model in the menu at the top right first.", true);
   const label = $("#provider").selectedOptions[0]?.textContent || "the AI";
-  const button = $("#analyze");
-  state.busy = true;
-  button.setAttribute("aria-busy", "true");
-  button.replaceChildren(el("span", "spin"), document.createTextNode("Analyzing…"));
-  button.disabled = true;
-  setStatus("#job-status", "");
+  state.fitRunning = true;
+  $("#fit-run").disabled = true;
+  setStatus("#fit-status", "");
   const stopThinking = think(provider === "mock" ? "Analyzing your fit" : `Asking ${label}`, provider === "mock" ? "" : "This usually takes about 15 seconds.");
   try {
-    const fit = await call("analyzeFit", { resume: $("#resume").value, jd: $("#jd").value, provider });
-    if (!fit.input_ok) return setStatus("#job-status", fit.input_problem, true);
-    state.fit = { ...fit, role: firstLine($("#jd").value) };
+    const fit = await call("analyzeFit", { resume, jd, provider });
+    if (!fit.input_ok) return setStatus("#fit-status", fit.input_problem, true);
+    state.fit = { ...fit, role: firstLine(jd) };
+    state.fitKey = `${resume.trim()}\u0000${jd.trim()}`;
     renderFit();
-    $("[data-go=fit]").disabled = false;
     stopThinking();
-    go("fit", () => { showTab("overview"); $$("#page-fit [data-count]").forEach(countUp); });
+    if (chat.messages.length === 0) renderStarters(); // the chat's starters can use the gaps now
+    // Only reveal it if you're still on the Fit page: finishing never pulls you away from another page.
+    if (state.page !== "fit") return;
+    const reveal = () => { fitView("result"); showTab("overview"); placeThumbs(); focusHeading("#page-fit"); };
+    document.documentElement.dataset.dir = "forward";
+    transition(reveal).then(() => $$("#page-fit [data-count]").forEach(countUp));
   } catch (err) {
-    setStatus("#job-status", err.message, true);
+    setStatus("#fit-status", err.message, true);
   } finally {
     stopThinking();
-    state.busy = false;
-    button.removeAttribute("aria-busy");
-    button.textContent = "Analyze my fit";
-    update();
+    state.fitRunning = false;
+    $("#fit-run").disabled = false;
+    $("#fit-run").textContent = state.fit ? "Check again" : "Check my fit";
   }
 }
 
@@ -1176,7 +1212,7 @@ function chevron() {
 
 // ---------- wire up ----------
 document.documentElement.dataset.platform = window.prepd.platform;
-const OPEN = { interview: () => openInterview(), chat: () => openChat() };
+const OPEN = { fit: () => openFit(), interview: () => openInterview(), chat: () => openChat() };
 for (const b of $$("[data-go]")) b.addEventListener("click", () => (OPEN[b.dataset.go] || (() => go(b.dataset.go)))());
 for (const b of $$("[data-resume]")) b.addEventListener("click", () => choose("data-resume", b.dataset.resume, resumeViews));
 for (const b of $$("[data-job]")) b.addEventListener("click", () => choose("data-job", b.dataset.job, jobViews));
@@ -1205,7 +1241,12 @@ window.prepd.onJobPage(onJobPage);
 $("#sample").addEventListener("click", () => loadSample().catch((e) => setStatus("#resume-status", e.message, true)));
 $("#to-job").addEventListener("click", () => go("job"));
 $("#back-resume").addEventListener("click", () => go("resume"));
-$("#analyze").addEventListener("click", analyze);
+$("#analyze").addEventListener("click", () => openFit({ recheck: true }));
+$("#go-interview").addEventListener("click", openInterview);
+$("#go-chat").addEventListener("click", openChat);
+$("#fit-run").addEventListener("click", runFit);
+$("#fit-recheck").addEventListener("click", () => { fitView("empty"); runFit(); });
+$("#fit-chat").addEventListener("click", openChat);
 $("#edit").addEventListener("click", () => go("resume"));
 // Mock interview
 for (const b of $$("[data-ivtype]")) b.addEventListener("click", () => { iv.type = b.dataset.ivtype; ivSetOption("data-ivtype", iv.type); renderSetupNotes(); });

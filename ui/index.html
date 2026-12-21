@@ -19,7 +19,7 @@
         <span class="thumb" aria-hidden="true"></span>
         <button type="button" data-go="resume" aria-current="page">Resume</button>
         <button type="button" data-go="job">Job</button>
-        <button type="button" data-go="fit" disabled>Fit</button>
+        <button type="button" data-go="fit" disabled title="Add your resume and the job first">Fit</button>
         <button type="button" data-go="interview" disabled title="Add your resume and the job first">Interview</button>
         <button type="button" data-go="chat">Chat</button>
       </nav>
@@ -35,7 +35,7 @@
     <!-- ================= Page 1: Resume ================= -->
     <section class="page" id="page-resume" aria-labelledby="resume-title">
       <div class="page-head">
-        <p class="kicker">Step 1 of 3</p>
+        <p class="kicker">Step 1 of 2</p>
         <h1 id="resume-title" tabindex="-1">Your resume.<br><span class="soft">Upload it, or paste it.</span></h1>
       </div>
 
@@ -89,7 +89,7 @@
     <!-- ================= Page 2: Job ================= -->
     <section class="page" id="page-job" aria-labelledby="job-title" hidden>
       <div class="page-head">
-        <p class="kicker">Step 2 of 3</p>
+        <p class="kicker">Step 2 of 2</p>
         <h1 id="job-title" tabindex="-1">The job.<br><span class="soft">Paste it, or paste the link.</span></h1>
       </div>
 
@@ -133,26 +133,51 @@
           <textarea id="jd" maxlength="8000" placeholder="Title, responsibilities and requirements, as posted." spellcheck="false"></textarea>
         </div>
         <p class="status" id="job-status" role="status" aria-live="polite"></p>
-        <div class="thinking" id="thinking" hidden>
-          <div class="orb" aria-hidden="true"></div>
-          <p class="thinking-title" id="thinking-title">Analyzing your fit</p>
-          <p class="thinking-step" id="thinking-step" aria-live="polite"></p>
-        </div>
       </div>
 
       <div class="page-foot">
         <button type="button" class="link" id="back-resume">‹ Back to resume</button>
         <div class="ctas">
-          <button type="button" class="btn" id="analyze" disabled>Analyze my fit</button>
+          <p class="meta" id="ready-note">Then pick any of these, in any order.</p>
+          <button type="button" class="btn ghost" id="go-chat" disabled>Chat with coach</button>
+          <button type="button" class="btn ghost" id="go-interview" disabled>Mock interview</button>
+          <button type="button" class="btn" id="analyze" disabled>Check my fit</button>
         </div>
       </div>
     </section>
 
     <!-- ================= Page 3: Fit ================= -->
-    <section class="page" id="page-fit" aria-labelledby="fit-title" hidden>
+    <section class="page" id="page-fit" aria-label="Fit analysis" hidden>
+
+      <!-- Not checked yet: the analysis runs here -->
+      <div class="iv" id="fit-empty">
+        <div class="page-head">
+          <p class="kicker">Fit analysis</p>
+          <h1 tabindex="-1">How well do you match?<br><span class="soft">Every requirement, checked.</span></h1>
+        </div>
+        <div class="page-body panel fit-intro">
+          <ol class="steps3">
+            <li><b>Breaks the job into requirements.</b><span>Must-haves and nice-to-haves, in the job's own words.</span></li>
+            <li><b>Finds proof in your resume.</b><span>Each one is met, partly shown or missing, with the line that proves it.</span></li>
+            <li><b>Tells you what to say.</b><span>Talking points for the interview, and the gaps to work on first.</span></li>
+          </ol>
+          <div class="thinking" id="thinking" hidden>
+            <div class="orb" aria-hidden="true"></div>
+            <p class="thinking-title"></p>
+            <p class="thinking-step" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="page-foot">
+          <p class="status" id="fit-status" role="status" aria-live="polite"></p>
+          <div class="ctas"><button type="button" class="btn" id="fit-run">Check my fit</button></div>
+        </div>
+      </div>
+
+      <!-- Results -->
+      <div class="iv" id="fit-result" hidden>
       <div class="page-head head-row">
         <div>
-          <p class="kicker" id="fit-kicker">Step 3 of 3</p>
+          <p class="kicker" id="fit-kicker">Fit analysis</p>
           <h1 id="fit-title" tabindex="-1"></h1>
         </div>
         <div class="seg" role="tablist" aria-label="Fit analysis">
@@ -188,8 +213,11 @@
       <div class="page-foot">
         <button type="button" class="link" id="edit">‹ Edit resume or job</button>
         <div class="ctas">
+          <p class="status stale" id="fit-stale" hidden>Your resume or job changed. <button type="button" class="link" id="fit-recheck">Check again ›</button></p>
+          <button type="button" class="btn ghost" id="fit-chat">Ask the coach</button>
           <button type="button" class="btn" id="to-interview">Practice in Mock Interview</button>
         </div>
+      </div>
       </div>
     </section>
     <!-- ================= Page 4: Mock interview ================= -->

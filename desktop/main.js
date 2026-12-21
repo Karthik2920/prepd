@@ -175,6 +175,11 @@ function runSmokeTest(win) {
       console.log("SMOKE upload:", await js(`document.querySelector("#file-detail").textContent`));
       await js(`document.querySelector("#sample").click(); 1`); // fills the job too
       await waitFor(() => js(`document.querySelector("#jd").value.length > 100`));
+      // With a resume and a job in, every feature opens right away, in any order.
+      console.log("SMOKE open features:", await js(`["fit", "interview", "chat"].map(p => p + (document.querySelector("[data-go=" + p + "]").disabled ? " locked" : " open")).join(", ")
+        + " | job page: " + ["#go-chat", "#go-interview", "#analyze"].map(s => document.querySelector(s).textContent + (document.querySelector(s).disabled ? " (off)" : "")).join(", ")`));
+      await js(`document.querySelector("[data-go=job]").click(); 1`);
+      await shot("2b-job-ready-light");
       for (const theme of ["light", "dark"]) {
         nativeTheme.themeSource = theme;
         await js(`document.querySelector("[data-go=resume]").click(); 1`);
@@ -182,7 +187,7 @@ function runSmokeTest(win) {
         await js(`document.querySelector("[data-go=job]").click(); document.querySelector("[data-job=link]").click(); 1`);
         await shot(`2-job-link-${theme}`);
         await js(`document.querySelector("[data-job=paste]").click(); document.querySelector("#analyze").click(); 1`);
-        await waitFor(() => js(`!document.querySelector("#page-fit").hidden && document.querySelector("#fit-title").textContent.length > 0`));
+        await waitFor(() => js(`!document.querySelector("#fit-result").hidden && document.querySelector("#fit-title").textContent.length > 0`));
         await new Promise((r) => setTimeout(r, 1200)); // let the ring and numbers finish
         await shot(`3-fit-overview-${theme}`);
         await js(`document.querySelector("[data-tab=reqs]").click(); 1`);
@@ -190,6 +195,12 @@ function runSmokeTest(win) {
         await js(`document.querySelector("[data-tab=say]").click(); 1`);
         await shot(`5-fit-say-${theme}`);
       }
+      // Change the resume after the check: Fit says so, and changing it back clears the notice.
+      await js(`{ const r = document.querySelector("#resume"); r.value += " Extra"; r.dispatchEvent(new Event("input")); document.querySelector("[data-go=fit]").click(); } 1`);
+      await new Promise((r) => setTimeout(r, 600));
+      const staleShown = await js(`!document.querySelector("#fit-stale").hidden`);
+      await js(`{ const r = document.querySelector("#resume"); r.value = r.value.replace(/ Extra$/, ""); r.dispatchEvent(new Event("input")); } 1`);
+      console.log("SMOKE stale fit notice:", staleShown, "→ after undo:", await js(`!document.querySelector("#fit-stale").hidden`));
       // Mock interview: 3 questions, answer one, skip one, answer one, then the summary.
       nativeTheme.themeSource = "light";
       await js(`document.querySelector("#to-interview").click(); 1`);
