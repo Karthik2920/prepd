@@ -279,6 +279,12 @@
             </div>
             <p class="dim small" id="iv-count-note"></p>
             <label class="switch" id="iv-style-wrap" hidden><input type="checkbox" id="iv-style"><span class="track" aria-hidden="true"></span><span id="iv-style-label">Company style</span> <span class="dim small">Follow the company's known interview format, if it has a public one.</span></label>
+            <label class="switch"><input type="checkbox" id="iv-read"><span class="track" aria-hidden="true"></span>Read questions aloud <span class="dim small">The interviewer speaks each question, using your Mac's voices.</span></label>
+            <div class="mic-test">
+              <button type="button" class="btn ghost sm" id="iv-mic-test">Test microphone</button>
+              <span class="mic-meter" aria-hidden="true"><i id="iv-mic-level"></i></span>
+              <span class="dim small" id="iv-mic-note" role="status" aria-live="polite"></span>
+            </div>
             <label class="switch"><input type="checkbox" id="iv-probe" checked><span class="track" aria-hidden="true"></span>Follow-up questions <span class="dim small">The interviewer probes your answers, like a real one.</span></label>
           </div>
           <div class="panel history" id="iv-history" hidden>
@@ -310,7 +316,7 @@
       <div class="iv" id="iv-question" hidden>
         <div class="page-head">
           <div class="progress" id="iv-progress" aria-hidden="true"></div>
-          <p class="kicker" id="iv-kicker"></p>
+          <p class="kicker"><span id="iv-kicker"></span> <button type="button" class="hear" id="iv-hear" title="Hear the question" aria-label="Hear the question"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button></p>
           <h1 class="question" id="iv-q" tabindex="-1"></h1>
         </div>
 
@@ -452,6 +458,7 @@
           <button type="button" class="link" id="iv-again">‹ Practice again</button>
           <div class="ctas">
             <p class="status" id="iv-copy-status" role="status" aria-live="polite"></p>
+            <button type="button" class="btn ghost" id="iv-export">Save report…</button>
             <button type="button" class="btn" id="iv-copy">Copy report</button>
           </div>
         </div>

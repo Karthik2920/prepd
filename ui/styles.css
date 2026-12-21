@@ -821,3 +821,11 @@ kbd { font: 12px var(--mono); padding: 2px 7px; border-radius: 6px; border: 1px 
 .debrief-row ol { margin: 0; padding-left: 18px; font-size: 14px; color: var(--ink-2); }
 .kit { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 860px) { .debrief-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- spoken questions and mic check ---------- */
+.hear { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 2px 4px; vertical-align: -3px; border-radius: 6px; }
+.hear:hover { background: rgba(255, 122, 46, 0.12); }
+.mic-test { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.mic-meter { width: 90px; height: 6px; border-radius: 6px; background: rgba(var(--t), 0.12); overflow: hidden; }
+.mic-meter i { display: block; height: 100%; width: 0%; background: var(--chart); border-radius: 6px; transition: width 0.08s linear; }
+#iv-mic-note.ok { color: var(--ok); }

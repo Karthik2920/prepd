@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("prepd", {
   detectProviders: call("detectProviders"),
   sample: call("sample"),
   copyText: call("copyText"),
+  exportReport: call("exportReport"),
   readResumeFile: call("readResumeFile"),
   fetchJob: call("fetchJob"),
   openJobPage: call("openJobPage"),

@@ -1,6 +1,6 @@
 // Electron main process: the only part of the app with full access to the computer.
 // It opens the window, and runs the engine when the window asks through the bridge.
-import { app, BrowserWindow, clipboard, ipcMain, nativeTheme, net, session, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, session, shell } from "electron";
 import { tmpdir } from "node:os";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -19,6 +19,46 @@ import { matchStories } from "../engine/stories.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(here, "..", "ui");
 const UI_URL = pathToFileURL(UI_DIR).href;
+
+// ---------- export a report ----------
+// The user picks where to save. Markdown is written as is; a PDF is drawn from the same text in a
+// hidden window with scripts off, so the report can't run anything, then printed to PDF.
+const escapeHtml = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+function markdownToHtml(md) {
+  return md.split("\n").map((line) => {
+    const t = escapeHtml(line);
+    if (line.startsWith("# ")) return `<h1>${t.slice(2)}</h1>`;
+    if (line.startsWith("## ")) return `<h2>${t.slice(3)}</h2>`;
+    if (line.startsWith("- ")) return `<li>${t.slice(2)}</li>`;
+    return t.trim() ? `<p>${t.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</p>` : "";
+  }).join("\n");
+}
+async function exportReport({ text, name }) {
+  text = String(text || "").slice(0, 300_000);
+  const safeName = String(name || "Prepd report").replace(/[^\w .-]/g, "").slice(0, 80) || "Prepd report";
+  // The smoke test can't click a save dialog: it writes to a temporary file instead.
+  const { canceled, filePath } = process.env.PREPD_SMOKE === "1"
+    ? { canceled: false, filePath: path.join(tmpdir(), `prepd-smoke-report.${name === "md" ? "md" : "pdf"}`) }
+    : await dialog.showSaveDialog(mainWindow, {
+      title: "Save interview report", defaultPath: path.join(app.getPath("documents"), `${safeName}.pdf`),
+      filters: [{ name: "PDF", extensions: ["pdf"] }, { name: "Markdown", extensions: ["md"] }],
+    });
+  if (canceled || !filePath) return { saved: false };
+  if (filePath.toLowerCase().endsWith(".md")) {
+    await writeFile(filePath, text, "utf8");
+  } else {
+    const html = `<!DOCTYPE html><meta charset="utf-8"><style>body{font:14px/1.55 -apple-system,system-ui,sans-serif;color:#23140b;margin:48px;max-width:720px}
+      h1{font-size:24px;margin:0 0 8px}h2{font-size:17px;margin:28px 0 6px;color:#c2410c}p{margin:4px 0}li{margin:2px 0 2px 18px}</style>${markdownToHtml(text)}`;
+    const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });
+    try {
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      await writeFile(filePath, await win.webContents.printToPDF({ pageSize: "A4", printBackground: true }));
+    } finally {
+      win.destroy();
+    }
+  }
+  return { saved: true, file: path.basename(filePath), ...(process.env.PREPD_SMOKE === "1" ? { path: filePath } : {}) };
+}
 
 // Saved work lives in one file in the app's private folder. The smoke test uses a throwaway file,
 // so testing never touches the user's real data.
@@ -39,6 +79,7 @@ const API = {
   closeJobPage: () => closeJobPage(),
   // Copy report: written by the main process, so the page needs no clipboard permission.
   copyText: ({ text }) => { clipboard.writeText(String(text || "").slice(0, 200_000)); return true; },
+  exportReport,
   // Voice answers: speech becomes text on this computer, in a background process.
   micAccess: () => micAccess(),
   prepareVoice: () => prepareVoice(),
@@ -295,6 +336,12 @@ function runSmokeTest(win) {
       await new Promise((r) => setTimeout(r, 500));
       console.log("SMOKE copy:", await js(`document.querySelector("#iv-copy-status").textContent`), "|", String(await clipboard.readText()).split("\n")[0]);
       clipboard.writeText(saved);
+      // Save the report as a PDF (the smoke run writes to a temporary file instead of asking where).
+      await js(`document.querySelector("#iv-export").click(); 1`);
+      await waitFor(() => js(`document.querySelector("#iv-copy-status").textContent.startsWith("Saved")`), 30_000);
+      const { stat, readFile: readBytes } = await import("node:fs/promises");
+      const pdf = path.join(tmpdir(), "prepd-smoke-report.pdf");
+      console.log("SMOKE export:", await js(`document.querySelector("#iv-copy-status").textContent`), `${(await stat(pdf)).size} bytes, starts ${(await readBytes(pdf)).subarray(0, 5).toString()}`);
 
       // Story bank: write a story; it should then show up in the hints of a question it fits.
       await js(`document.querySelector("[data-go=stories]").click(); 1`);
@@ -314,6 +361,12 @@ function runSmokeTest(win) {
       await js(`document.querySelector("#iv-again").click(); 1`);
       await waitFor(() => js(`!document.querySelector("#iv-setup").hidden && !document.querySelector("#iv-history").hidden`));
       await new Promise((r) => setTimeout(r, 600));
+      if (SMOKE_VOICE) { // the mic check, with the fake microphone playing speech
+        await js(`document.querySelector("#iv-mic-test").click(); 1`);
+        await waitFor(() => js(`!document.querySelector("#iv-mic-test").disabled && document.querySelector("#iv-mic-note").textContent !== "Say something…" && document.querySelector("#iv-mic-note").textContent.length > 0`), 15_000);
+        console.log("SMOKE mic test:", await js(`document.querySelector("#iv-mic-note").textContent`));
+      }
+      await js(`document.querySelector("#iv-read").click(); 1`); // read questions aloud this time
       await js(`document.querySelector("#iv-start").click(); 1`);
       await waitFor(() => js(`!document.querySelector("#iv-question").hidden && document.querySelector("#iv-kicker").textContent.startsWith("Question 1")`));
       await waitFor(() => js(`!document.querySelector("#iv-stories").hidden`));

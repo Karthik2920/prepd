@@ -103,7 +103,7 @@ const ORDER = ["setup", "interview", "stories", "chat", "fit"];
 
 function go(page, after) {
   const from = state.page;
-  if (page !== from) cancelRecording(); // the microphone never keeps running on a page you left
+  if (page !== from) { cancelRecording(); stopSpeaking(); } // nothing keeps running on a page you left
   const swap = () => {
     state.page = page;
     for (const p of $$(".page")) p.hidden = p.id !== `page-${page}`;
@@ -483,7 +483,56 @@ function renderQuestion() {
   $("#iv-left").dataset.action = "skip";
   updateWords();
   showFittingStories(q);
+  if ($("#iv-read").checked) setTimeout(() => speakQuestion(q.question), 350); // after the page settles
   play($("#iv-answer-view"));
+}
+
+// ---------- spoken questions: the Mac's own voices, offline ----------
+function speakQuestion(text) {
+  if (!("speechSynthesis" in window) || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const en = speechSynthesis.getVoices().filter((v) => v.lang?.startsWith("en"));
+  u.voice = en.find((v) => /Samantha|Alex|Daniel|Karen|Moira/.test(v.name)) || en[0] || null;
+  u.rate = 0.98;
+  speechSynthesis.speak(u);
+}
+const stopSpeaking = () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); };
+
+// ---------- mic check: a live level meter for 3 seconds ----------
+async function testMic() {
+  const note = $("#iv-mic-note"), bar = $("#iv-mic-level"), button = $("#iv-mic-test");
+  const access = await call("micAccess").catch(() => ({ granted: false }));
+  if (!access.granted) { note.textContent = "Prepd isn't allowed to use the microphone. Turn it on in System Settings → Privacy & Security → Microphone."; return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { note.textContent = "Couldn't start the microphone. Check that one is connected."; return; }
+  button.disabled = true;
+  note.textContent = "Say something…";
+  const ctx = new AudioContext();
+  const an = ctx.createAnalyser();
+  an.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(an);
+  const data = new Uint8Array(an.fftSize);
+  let peak = 0;
+  const end = performance.now() + 3000;
+  await new Promise((done) => {
+    const frame = () => {
+      an.getByteTimeDomainData(data);
+      let sum = 0;
+      for (const v of data) sum += ((v - 128) / 128) ** 2;
+      const level = Math.min(1, Math.sqrt(sum / data.length) * 5);
+      peak = Math.max(peak, level);
+      bar.style.width = `${Math.round(level * 100)}%`;
+      if (performance.now() < end) requestAnimationFrame(frame); else done();
+    };
+    requestAnimationFrame(frame);
+  });
+  for (const t of stream.getTracks()) t.stop();
+  ctx.close().catch(() => {});
+  bar.style.width = "0%";
+  button.disabled = false;
+  note.textContent = peak > 0.25 ? "We can hear you ✓" : peak > 0.06 ? "A bit quiet: move closer or raise the input volume." : "Too quiet. Check your microphone is on and selected in System Settings → Sound.";
+  note.classList.toggle("ok", peak > 0.25);
 }
 
 // ---------- answer timer: real answers run about 2 minutes ----------
@@ -716,6 +765,7 @@ function renderFeedback(fb) {
 
 function nextQuestion() {
   cancelRecording();
+  stopSpeaking();
   stopTimer();
   if (iv.i < iv.questions.length - 1) {
     ivShow("question", "forward", () => { iv.i++; renderQuestion(); });
@@ -771,6 +821,7 @@ const VOICE_UI = {
 
 async function startRecording(where) {
   if (rec.stream || state.busy) return;
+  stopSpeaking(); // the microphone must not hear the interviewer's voice
   const ui = VOICE_UI[where];
   setStatus(ui.status, "");
   const access = await call("micAccess").catch(() => ({ granted: false }));
@@ -979,27 +1030,38 @@ function renderSummary() {
   requestAnimationFrame(() => $$("#iv-summary [data-count]").forEach(countUp));
 }
 
-// A plain-text report the user can paste anywhere.
+// The report, in Markdown: pastes cleanly anywhere and saves as .md or PDF.
 function reportText() {
   const sum = summarize();
-  const lines = [`Prepd mock interview: ${iv.role || firstLine($("#jd").value)}`, `Date: ${new Date().toLocaleDateString()}`, ""];
+  const lines = [`# Prepd mock interview: ${iv.role || firstLine($("#jd").value)}`, `${new Date(iv.date || Date.now()).toLocaleDateString()} · ${iv.type} · ${iv.level} level`, ""];
   if (sum.done.length) {
-    lines.push(`Overall: ${sum.overall.toFixed(1)} / 5`, ...sum.rubric.map((r) => `- ${r.name}: ${r.avg.toFixed(1)}`), "", "Work on these next:", ...sum.next.map((g) => `- ${g}`), "");
+    lines.push(`**Overall: ${sum.overall.toFixed(1)} / 5**`, ...sum.rubric.map((r) => `- ${r.name}: ${r.avg.toFixed(1)}`), "", "## Work on these next", ...sum.next.map((g) => `- ${g}`), "");
   }
   iv.questions.forEach((q, n) => {
     const fb = iv.feedback[n];
-    lines.push(`Q${n + 1}. ${q.question}`);
+    lines.push(`## Q${n + 1}. ${q.question}`);
     if (!fb) { lines.push("Skipped.", ""); return; }
+    if (iv.answers[n]) lines.push(`**Your answer:** ${iv.answers[n]}`);
     const fu = iv.followUps[n];
-    if (fu?.answer) lines.push(`Follow-up: ${fu.question}`, `Your reply: ${fu.answer}`);
+    if (fu?.answer) lines.push(`**Follow-up:** ${fu.question}`, `**Your reply:** ${fu.answer}`);
+    lines.push(`**Score: ${fb.average.toFixed(1)} / 5** (${scored(fb).map(([k, name]) => `${name} ${fb.scores[k]}`).join(", ")})`, `**Verdict:** ${fb.verdict}`);
+    if (fb.gaps.length) lines.push(`**To add:** ${fb.gaps.join("; ")}`);
+    if (fb.drill?.exercise) lines.push(`**Try this:** ${fb.drill.exercise}`);
     const spoken = combinedDelivery(iv.delivery[n]);
-    if (spoken) lines.push(`Delivery: ${spoken.wpm} words/min, ${spoken.pauses.length} long pauses, ${spoken.fillerCount} fillers, ${spoken.hedgeCount} hedges${spoken.flat ? ", voice quite flat" : ""}`, ...spoken.notes.map((n) => `- ${n}`));
-    lines.push(`Score: ${fb.average.toFixed(1)} / 5 (${scored(fb).map(([k, name]) => `${name} ${fb.scores[k]}`).join(", ")})`, `Verdict: ${fb.verdict}`);
-    if (fb.drill?.exercise) lines.push(`Try this: ${fb.drill.exercise}`);
-    if (fb.gaps.length) lines.push(`To add: ${fb.gaps.join("; ")}`);
-    lines.push("Stronger answer:", fb.improved_answer, "");
+    if (spoken) lines.push(`**Delivery:** ${spoken.wpm} words/min, ${spoken.pauses.length} long pauses, ${spoken.fillerCount} fillers, ${spoken.hedgeCount} hedges${spoken.flat ? ", voice quite flat" : ""}`);
+    lines.push("", "**A stronger answer:**", fb.improved_answer, "");
   });
   return lines.join("\n");
+}
+
+async function exportReport() {
+  try {
+    const name = `Prepd ${companyOf($("#jd").value) || "interview"} ${new Date(iv.date || Date.now()).toISOString().slice(0, 10)}`;
+    const out = await call("exportReport", { text: reportText(), name });
+    if (out.saved) setStatus("#iv-copy-status", `Saved ${out.file}.`);
+  } catch (err) {
+    setStatus("#iv-copy-status", `Couldn't save: ${err.message}`, true);
+  }
 }
 
 async function copyReport() {
@@ -2066,6 +2128,9 @@ window.prepd.onVoice(onVoice);
 $("#iv-right").addEventListener("click", ivRight);
 $("#iv-again").addEventListener("click", () => ivShow("setup", "back", () => { Object.assign(iv, { questions: [], answers: [], feedback: [], sessionId: "", finished: false }); renderSetupNotes(); renderHistory(); }));
 $("#iv-copy").addEventListener("click", copyReport);
+$("#iv-export").addEventListener("click", exportReport);
+$("#iv-hear").addEventListener("click", () => speakQuestion(iv.questions[iv.i]?.question));
+$("#iv-mic-test").addEventListener("click", testMic);
 $("#to-interview").addEventListener("click", openInterview);
 // Coach chat
 $("#chat-form").addEventListener("submit", (e) => { e.preventDefault(); sendChat($("#chat-input").value); });
