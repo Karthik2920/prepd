@@ -87,7 +87,7 @@ The app detects which CLIs are installed and signed in, and shows a setup guide 
 15. ✅ More interview types: company style, recruiter screen, salary negotiation, "Tell me about yourself"
     builder, questions to ask them, "Defend your resume"; debrief after a real interview
 16. ✅ Export report (PDF/Markdown); spoken questions + mic check (Practice Room, v1.5)
-17. Free fallback: local AI through Ollama (decide vs. a hosted Gemini server)
+17. ✅ Free fallback: local AI through Ollama (a hosted option can still be added at launch)
 18. Packaging: installers, icons, signing, auto-update, GitHub Releases, README
 19. v2: technical rounds (code runner, design whiteboard, AI-assisted coding), scenario rounds, camera feedback, Learn
 

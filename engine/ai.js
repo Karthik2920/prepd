@@ -5,9 +5,10 @@ import { validate } from "./schema.js";
 import { claude } from "./providers/claude.js";
 import { codex } from "./providers/codex.js";
 import { mock } from "./providers/mock.js";
+import { ollama } from "./providers/ollama.js";
 
-export const PROVIDERS = { claude, codex, mock };
-// Coming next: gemini (Gemini CLI) and builtin (free fallback server, Step 9).
+export const PROVIDERS = { claude, codex, ollama, mock };
+// Coming next: gemini (Gemini CLI).
 
 // Which providers can this computer use right now?
 export async function detectProviders() {

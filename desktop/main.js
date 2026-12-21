@@ -247,6 +247,8 @@ function runSmokeTest(win) {
       console.log("SMOKE open features:", await js(`["fit", "interview", "chat"].map(p => p + (document.querySelector("[data-go=" + p + "]").disabled ? " locked" : " open")).join(", ")
         + " | setup: " + ["#go-chat", "#go-interview", "#analyze"].map(s => document.querySelector(s).textContent.trim() + (document.querySelector(s).disabled ? " (off)" : "")).join(", ")
         + " | headline: " + document.querySelector("#setup-title").textContent + " | AI cards: " + [...document.querySelectorAll(".ai-opt")].map(b => b.querySelector("b").textContent + (b.getAttribute("aria-checked") === "true" ? "*" : "")).join(", ")`));
+      await js(`document.querySelector(".ai-opt[data-ai=ollama]").click(); 1`);
+      console.log("SMOKE local AI card:", await js(`document.querySelector(".ai-opt[data-ai=ollama] small").textContent + " || " + document.querySelector("#ai-status").textContent + " || still using: " + document.querySelector("#provider").value`));
       await shot("1-setup-ready");
       await js(`document.querySelector("[data-job=link]").click(); 1`);
       await shot("2-setup-job-link");

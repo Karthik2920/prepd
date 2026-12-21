@@ -128,7 +128,7 @@ function go(page, after) {
 // The hidden <select id="provider"> stays the single source of truth that the rest of the app reads;
 // the cards and the top-bar pill only show and change it.
 let providerList = [];
-const GLYPH = { claude: "C", codex: "G", mock: "P", gemini: "G" };
+const GLYPH = { claude: "C", codex: "G", ollama: "L", mock: "P", gemini: "G" };
 
 async function loadProviders() {
   try {
@@ -162,13 +162,20 @@ function renderAiCards() {
     b.type = "button";
     b.setAttribute("role", "radio");
     b.dataset.ai = p.id;
-    b.disabled = !ok;
+    // Not ready: still clickable, so it can explain how to set it up.
+    if (!ok) b.setAttribute("aria-disabled", "true");
+    if (p.soon) b.disabled = true;
     const text = el("span", "ai-text");
-    const note = p.soon ? "Coming soon" : ok ? `Signed in through ${p.via}` : p.installed ? `Not signed in. ${p.setup}` : `Not set up. ${p.setup}`;
+    const note = p.soon ? "Coming soon"
+      : p.id === "ollama" ? (ok ? `Free, on this Mac · ${p.model}` : p.installed ? "Needs a model · set up" : "Free · set up")
+      : ok ? `Your ${p.label} plan` : p.installed ? "Sign in · how" : "Set up · how";
     text.append(el("b", "", p.label), el("small", "", note));
-    if (!ok && !p.soon) b.title = p.setup;
     b.append(el("span", "logo", GLYPH[p.id] || p.label[0]), text, el("span", "radio"));
-    b.addEventListener("click", () => pickProvider(p.id));
+    b.addEventListener("click", () => {
+      if (ok) { setStatus("#ai-status", ""); pickProvider(p.id); return; }
+      const how = p.id === "ollama" && p.installed ? "Ollama is running but has no model yet. In Terminal, run: ollama pull qwen2.5:7b. Then restart Prepd." : p.setup;
+      setStatus("#ai-status", `${p.label}: ${how}`);
+    });
     row.append(b);
   }
   // Practise without any AI (made-up but realistic answers): useful to try the app first.
