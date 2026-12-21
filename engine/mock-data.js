@@ -93,12 +93,15 @@ export function mockFeedback({ resume, answer }) {
   const hasNumber = /\d/.test(answer);
   const line = contentLines(resume)[0] || "";
   return {
-    scores: { relevance: base, structure: base, specificity: Math.min(5, base + (hasNumber ? 1 : 0)), role_fit: base },
+    scores: { relevance: base, structure: base, specificity: Math.min(5, base + (hasNumber ? 1 : 0)), role_fit: base, credibility: base, standout: Math.max(1, base - 1) },
     verdict: `(Mock) A ${n}-word answer. Connect a real AI to get genuine feedback.`,
     strengths: [n >= 40 ? "Gives the interviewer something to work with." : "Gets to the point quickly."],
     gaps: [hasNumber ? "Explain the situation before the result." : "Add a measurable result."],
     improved_answer: `${line ? `In one of my roles, I did this: ${line}` : "[Pick a real example from your resume.]"} [Describe the situation and why it mattered.] My part was [what you were responsible for]. I [the specific steps you took]. As a result, [your result, e.g. time saved or users helped]. What I took from it was [one lesson that fits this job].`,
     used_evidence: line ? [line] : [],
+    drill: hasNumber
+      ? { focus: "standout", exercise: "(Mock) Add one sentence on what you'd do differently next time, and why." }
+      : { focus: "specificity", exercise: "(Mock) Rewrite only your last two sentences so the result has a number and a time frame." },
   };
 }
 
@@ -137,5 +140,16 @@ export function mockReply(messages) {
   return {
     reply: `(Mock) You asked: "${short(last, 120)}"\n\nThis is a pretend reply so you can try the page. Pick Claude or ChatGPT on the Setup page to get real coaching.`,
     follow_ups: ["Can you make it shorter?", "What would a strong answer include?"],
+  };
+}
+
+// Practice-mode rewrites: real resume bullets, re-led with an action verb and a placeholder result.
+export function mockBullets({ resume }) {
+  return {
+    rewrites: bulletsOf(resume).slice(0, 3).map(({ line }) => ({
+      original: line,
+      rewrite: `(Mock) ${line.replace(/[.]$/, "")}, resulting in [your measurable result].`,
+      why: "(Mock) Leads with the outcome the job cares about",
+    })),
   };
 }

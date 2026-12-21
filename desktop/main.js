@@ -6,7 +6,8 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { detectProviders } from "../engine/ai.js";
-import { analyzeFit, generateQuestions, followUp, getFeedback, chat } from "../engine/coach.js";
+import { analyzeFit, generateQuestions, followUp, getFeedback, rewriteBullets, chat } from "../engine/coach.js";
+import { atsCheck } from "../engine/ats.js";
 import { SAMPLE_RESUME, SAMPLE_JD } from "../engine/sample.js";
 import { extractResumeText } from "../engine/extract/resume-file.js";
 import { fetchJobPosting } from "../engine/extract/job-page.js";
@@ -55,6 +56,9 @@ const API = {
   generateQuestions,
   followUp,
   getFeedback,
+  rewriteBullets,
+  // ATS keyword check: plain code, no AI.
+  atsCheck: ({ resume, requirements }) => atsCheck(String(resume || ""), Array.isArray(requirements) ? requirements.slice(0, 20) : []),
   chat,
 };
 
@@ -213,6 +217,12 @@ function runSmokeTest(win) {
         await shot(`4-fit-requirements-${theme}`);
         await js(`document.querySelector("[data-tab=say]").click(); 1`);
         await shot(`5-fit-say-${theme}`);
+        await js(`document.querySelector("[data-tab=resume]").click(); 1`);
+        await waitFor(() => js(`document.querySelector("#ats-score").textContent.length > 0`));
+        await js(`document.querySelector("#rewrite-run").click(); 1`);
+        await waitFor(() => js(`document.querySelectorAll(".rewrite").length > 0 || document.querySelector("#rewrite-status").textContent.length > 0`));
+        console.log("SMOKE resume tab:", await js(`document.querySelector("#ats-score").textContent + " | missing: " + [...document.querySelectorAll(".ats-term:not(.found)")].map(t => t.textContent).slice(0, 5).join(", ") + " | rewrites: " + document.querySelectorAll(".rewrite").length + " " + document.querySelector("#rewrite-status").textContent`));
+        await shot(`5b-fit-resume-${theme}`);
       }
       // Change the resume after the check: Fit says so, and changing it back clears the notice.
       await js(`{ const r = document.querySelector("#resume"); r.value += " Extra"; r.dispatchEvent(new Event("input")); document.querySelector("[data-go=fit]").click(); } 1`);

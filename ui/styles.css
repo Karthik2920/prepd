@@ -788,3 +788,24 @@ kbd { font: 12px var(--mono); padding: 2px 7px; border-radius: 6px; border: 1px 
 .story-fit small { color: var(--mute); font-size: 12px; white-space: nowrap; }
 .story-fit p { margin-top: 6px; color: var(--ink-2); white-space: pre-line; }
 @media (max-width: 860px) { .stories-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- level and drill ---------- */
+.level-label { margin-top: 10px; }
+.drill { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 122, 46, 0.1); border: 1px solid rgba(255, 122, 46, 0.3); display: flex; flex-direction: column; gap: 4px; }
+.drill-tag { font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--accent); }
+.drill p { font-size: 15px; }
+
+/* ---------- Fit: resume tab ---------- */
+.resume-tab { display: flex; flex-direction: column; gap: 16px; }
+.ats-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.ats-why { max-width: 46ch; text-align: right; }
+.ats-score { font-family: var(--display); font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.ats-terms { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 8px; }
+.ats-term { font-size: 13px; padding: 4px 10px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); }
+.ats-term.found { background: var(--ok-bg); color: var(--ok); }
+.rewrites { display: flex; flex-direction: column; gap: 8px; }
+.rewrite-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.rewrite { background: var(--card); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.rw-old { color: var(--mute); font-size: 14px; text-decoration: line-through; text-decoration-color: rgba(var(--t), 0.3); }
+.rw-new { font-size: 15.5px; line-height: 1.55; }
+.rw-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

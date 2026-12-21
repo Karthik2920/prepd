@@ -185,6 +185,7 @@
           <button type="button" role="tab" id="tab-overview" data-tab="overview" aria-selected="true" aria-controls="fit-overview">Overview</button>
           <button type="button" role="tab" id="tab-reqs" data-tab="reqs" aria-selected="false" aria-controls="fit-reqs" tabindex="-1">Requirements</button>
           <button type="button" role="tab" id="tab-say" data-tab="say" aria-selected="false" aria-controls="fit-say" tabindex="-1">What to say</button>
+          <button type="button" role="tab" id="tab-resume" data-tab="resume" aria-selected="false" aria-controls="fit-resume" tabindex="-1">Resume</button>
         </div>
       </div>
 
@@ -207,6 +208,20 @@
         <div role="tabpanel" id="fit-reqs" aria-labelledby="tab-reqs" class="tab scroll" hidden></div>
         <div role="tabpanel" id="fit-say" aria-labelledby="tab-say" class="tab scroll" hidden>
           <ol class="points" id="fit-points"></ol>
+        </div>
+        <div role="tabpanel" id="fit-resume" aria-labelledby="tab-resume" class="tab scroll resume-tab" hidden>
+          <div class="panel ats">
+            <div class="ats-head"><div><p class="eyebrow">ATS keyword check</p><p class="ats-score" id="ats-score"></p></div>
+              <p class="dim small ats-why">Applicant tracking systems and busy recruiters look for the job's own words. Checked in plain code on this Mac, no AI.</p></div>
+            <div class="ats-terms" id="ats-terms"></div>
+            <p class="dim small">Add a missing term only where it's true for you, in your own bullet points.</p>
+          </div>
+          <div class="panel rewrites">
+            <div class="ats-head"><p class="eyebrow">Stronger bullet points</p><button type="button" class="btn sm" id="rewrite-run">Suggest stronger bullets</button></div>
+            <p class="dim small" id="rewrite-note">Prepd rewrites a few of your real resume lines to show this job's requirements. It keeps your facts and never adds numbers: fill in each <mark class="ph">highlighted part</mark> yourself.</p>
+            <p class="status" id="rewrite-status" role="status" aria-live="polite"></p>
+            <ol class="rewrite-list" id="rewrite-list"></ol>
+          </div>
         </div>
       </div>
 
@@ -239,6 +254,14 @@
               <button type="button" data-ivtype="technical" aria-pressed="false">Technical</button>
             </div>
             <p class="dim small" id="iv-type-note"></p>
+            <p class="eyebrow level-label">Your level</p>
+            <div class="seg" role="group" aria-label="Your level">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" data-ivlevel="entry" aria-pressed="true">Entry</button>
+              <button type="button" data-ivlevel="mid" aria-pressed="false">Mid</button>
+              <button type="button" data-ivlevel="senior" aria-pressed="false">Senior</button>
+            </div>
+            <p class="dim small" id="iv-level-note"></p>
           </div>
           <div class="panel">
             <p class="eyebrow">Number of questions</p>

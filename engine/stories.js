@@ -9,8 +9,10 @@ const STOP = new Set(("a an and are as at be been but by can could did do does f
   "tell time describe example give walk talk share told experience situation").split(" "));
 
 // Words worth matching on: lowercase, no stopwords, simple plural folding.
-// "bugs" -> "bug", but "status", "process" and "analysis" stay as they are.
-const fold = (w) => (w.length > 3 && /[^siu]s$/.test(w) ? w.slice(0, -1) : w);
+// "bugs" -> "bug", "APIs" -> "api"; but names and words that only look plural stay as they are.
+const KEEP = new Set(["kubernetes", "aws", "ios", "sales", "analytics", "statistics", "logistics", "devops", "sass", "news", "series",
+  "pandas", "jenkins", "redis", "postgres", "express", "windows", "ops", "ads", "ux", "js"]);
+const fold = (w) => (KEEP.has(w) || w.length < 4 || !w.endsWith("s") || /(ss|us)$/.test(w) || (w.endsWith("is") && w.length > 5) ? w : w.slice(0, -1));
 export function keywordsOf(text) {
   const words = String(text || "").toLowerCase().match(/[a-z][a-z+#.-]{2,}/g) || [];
   return new Set(words.map((w) => fold(w.replace(/[.-]+$/, ""))).filter((w) => !STOP.has(w)));

@@ -360,14 +360,19 @@ async function useJob() {
 }
 
 // ---------- page 4: mock interview ----------
-const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], probe: true, stage: "answer", hideHints: false, sessionId: "", date: 0, finished: false };
+const iv = { type: "mixed", count: 5, level: "entry", questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], probe: true, stage: "answer", hideHints: false, sessionId: "", date: 0, finished: false };
 const RUBRIC = [
   ["relevance", "Answers the question"],
   ["structure", "Structure (STAR)"],
   ["specificity", "Specific details"],
   ["role_fit", "Fits the role"],
+  ["credibility", "Sounds true and owned"],
+  ["standout", "Stands out"],
 ];
-const WORK_ON = { relevance: "stay on the question", structure: "structure (STAR)", specificity: "more specific details", role_fit: "show fit for the role" };
+const WORK_ON = { relevance: "stay on the question", structure: "structure (STAR)", specificity: "more specific details", role_fit: "show fit for the role", credibility: "own it: say what you did", standout: "make it memorable" };
+const LEVEL_NOTES = { entry: "Intern, graduate or up to 2 years: clear thinking and owning your tasks.", mid: "2–6 years: owning features, trade-offs and measurable results.", senior: "6+ years: scope beyond your own work, influence and ambiguity." };
+// The scores an answer actually has (answers saved before the 6-score update have 4).
+const scored = (fb) => RUBRIC.filter(([k]) => Number.isFinite(fb?.scores?.[k]));
 const TYPE_NOTES = {
   mixed: "Half “tell me about a time…”, half skills and problem solving.",
   behavioral: "Stories about real situations: teamwork, problems, results.",
@@ -397,6 +402,7 @@ function ivSetOption(attr, value) {
 
 function renderSetupNotes() {
   $("#iv-type-note").textContent = TYPE_NOTES[iv.type];
+  $("#iv-level-note").textContent = LEVEL_NOTES[iv.level];
   $("#iv-count-note").textContent = COUNT_NOTES[iv.count];
 }
 
@@ -412,7 +418,7 @@ async function startInterview() {
   const stop = think(provider === "mock" ? "Writing your questions" : `Asking ${label}`, provider === "mock" ? "" : "Usually 10–20 seconds.", "#iv-setup-thinking",
     ["Reading the job description", "Finding what they'll want to test", "Matching it to your resume", "Writing your questions"]);
   try {
-    const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, provider });
+    const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, level: iv.level, provider });
     if (!out.input_ok) return setStatus("#iv-setup-status", out.input_problem, true);
     Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], sessionId: newId(), date: Date.now(), finished: false });
     saveSoon();
@@ -514,7 +520,7 @@ async function submitAnswer() {
   const q = iv.questions[iv.i];
   const provider = $("#provider").value;
   const label = $("#provider").selectedOptions[0]?.textContent || "the AI";
-  const ctx = { resume: $("#resume").value, jd: $("#jd").value, question: q.question, provider };
+  const ctx = { resume: $("#resume").value, jd: $("#jd").value, question: q.question, level: iv.level, provider };
   state.busy = true;
   $("#iv-right").disabled = true;
   setStatus("#iv-status", "");
@@ -647,7 +653,7 @@ function renderFeedback(fb) {
   Object.assign(big.dataset, { count: String(fb.average), decimals: "1" });
   avg.append(big, el("span", "", "average out of 5"));
   const bars = el("div", "bars");
-  RUBRIC.forEach(([key, name], n) => {
+  scored(fb).forEach(([key, name], n) => {
     const row = el("div", "rbar");
     const track = el("i");
     track.style.setProperty("--w", `${(fb.scores[key] / 5) * 100}%`);
@@ -675,6 +681,11 @@ function renderFeedback(fb) {
   };
   list("What worked", fb.strengths);
   list("What to add", fb.gaps);
+  if (fb.drill?.exercise) {
+    const d = el("div", "drill");
+    d.append(el("span", "drill-tag", `Try this · ${WORK_ON[fb.drill.focus] || "next attempt"}`), el("p", "", fb.drill.exercise));
+    notes.append(d);
+  }
   const took = iv.times[iv.i] || 0;
   if (took >= 180) notes.append(el("p", "time-note", `You took ${Math.floor(took / 60)}:${String(took % 60).padStart(2, "0")}. Real answers run about 2 minutes: cut the setup, keep the result.`));
   const spoken = combinedDelivery(iv.delivery[iv.i]);
@@ -710,7 +721,7 @@ function ivLeft() {
   const action = $("#iv-left").dataset.action;
   if (action === "skip-follow") {
     iv.followUps[iv.i] = null; // feedback on the first answer alone
-    giveFeedback({ resume: $("#resume").value, jd: $("#jd").value, question: iv.questions[iv.i].question, provider: $("#provider").value }, $("#provider").selectedOptions[0]?.textContent || "the AI");
+    giveFeedback({ resume: $("#resume").value, jd: $("#jd").value, question: iv.questions[iv.i].question, level: iv.level, provider: $("#provider").value }, $("#provider").selectedOptions[0]?.textContent || "the AI");
     return;
   }
   if (action === "retry") {
@@ -909,7 +920,7 @@ function summarize() {
   const done = iv.questions.map((q, n) => ({ q, n, fb: iv.feedback[n] })).filter((x) => x.fb);
   const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
   const overall = Math.round(mean(done.map((x) => x.fb.average)) * 10) / 10;
-  const rubric = RUBRIC.map(([key, name]) => ({ key, name, avg: Math.round(mean(done.map((x) => x.fb.scores[key])) * 10) / 10 }));
+  const rubric = RUBRIC.map(([key, name]) => ({ key, name, avg: Math.round(mean(done.map((x) => x.fb.scores[key]).filter(Number.isFinite)) * 10) / 10, has: done.some((x) => Number.isFinite(x.fb.scores[key])) })).filter((r) => r.has);
   const weakest = [...rubric].sort((a, b) => a.avg - b.avg)[0];
   // Gaps from the weakest answers first, without repeats.
   const seen = new Set();
@@ -976,7 +987,8 @@ function reportText() {
     if (fu?.answer) lines.push(`Follow-up: ${fu.question}`, `Your reply: ${fu.answer}`);
     const spoken = combinedDelivery(iv.delivery[n]);
     if (spoken) lines.push(`Delivery: ${spoken.wpm} words/min, ${spoken.pauses.length} long pauses, ${spoken.fillerCount} fillers, ${spoken.hedgeCount} hedges${spoken.flat ? ", voice quite flat" : ""}`, ...spoken.notes.map((n) => `- ${n}`));
-    lines.push(`Score: ${fb.average.toFixed(1)} / 5 (${RUBRIC.map(([k, name]) => `${name} ${fb.scores[k]}`).join(", ")})`, `Verdict: ${fb.verdict}`);
+    lines.push(`Score: ${fb.average.toFixed(1)} / 5 (${scored(fb).map(([k, name]) => `${name} ${fb.scores[k]}`).join(", ")})`, `Verdict: ${fb.verdict}`);
+    if (fb.drill?.exercise) lines.push(`Try this: ${fb.drill.exercise}`);
     if (fb.gaps.length) lines.push(`To add: ${fb.gaps.join("; ")}`);
     lines.push("Stronger answer:", fb.improved_answer, "");
   });
@@ -1384,7 +1396,12 @@ function sessionScores(x) {
   const done = (x.feedback || []).filter(Boolean);
   if (!done.length) return null;
   const mean = (f) => Math.round((done.reduce((a, d) => a + f(d), 0) / done.length) * 10) / 10;
-  return { id: x.id, date: x.date, type: x.type, overall: mean((d) => d.average), rubric: Object.fromEntries(RUBRIC.map(([k]) => [k, mean((d) => d.scores[k])])) };
+  const rubric = {};
+  for (const [k] of RUBRIC) {
+    const have = done.filter((d) => Number.isFinite(d.scores?.[k]));
+    if (have.length) rubric[k] = Math.round((have.reduce((a, d) => a + d.scores[k], 0) / have.length) * 10) / 10;
+  }
+  return { id: x.id, date: x.date, type: x.type, overall: mean((d) => d.average), rubric };
 }
 
 // The trend: one line of overall scores, oldest to newest, on a fixed 1-5 scale.
@@ -1439,8 +1456,8 @@ function compareWithLast() {
   box.hidden = !(now && prev);
   if (!now || !prev) return;
   const d = Math.round((now.overall - prev.overall) * 10) / 10;
-  const moves = RUBRIC.map(([k, name]) => ({ name, d: Math.round((now.rubric[k] - prev.rubric[k]) * 10) / 10 })).sort((a, b) => b.d - a.d);
-  const best = moves[0];
+  const moves = RUBRIC.filter(([k]) => k in now.rubric && k in prev.rubric).map(([k, name]) => ({ name, d: Math.round((now.rubric[k] - prev.rubric[k]) * 10) / 10 })).sort((a, b) => b.d - a.d);
+  const best = moves[0] || { d: 0 };
   const head = d > 0 ? `Up ${d.toFixed(1)} since last time` : d < 0 ? `Down ${Math.abs(d).toFixed(1)} since last time` : "Level with last time";
   box.textContent = `${head} (${prev.overall.toFixed(1)} → ${now.overall.toFixed(1)}).${best.d > 0 ? ` ${best.name} improved most.` : ""}`;
   box.classList.toggle("up", d > 0);
@@ -1674,7 +1691,7 @@ const firstLine = (text) => (text.split("\n").map((l) => l.trim()).find(Boolean)
 
 // ---------- page 3: fit ----------
 const STATUS_LABEL = { met: "Met", partial: "Partial", missing: "Missing" };
-const TABS = ["overview", "reqs", "say"];
+const TABS = ["overview", "reqs", "say", "resume"];
 
 function showTab(name) {
   for (const t of TABS) {
@@ -1701,6 +1718,8 @@ function tabKeys(event) {
 
 function renderFit() {
   const f = state.fit;
+  renderAts();
+  renderRewrites();
   const toWork = f.counts.partial + f.counts.missing;
   $("#fit-kicker").textContent = f.role || "Fit analysis";
   const big = el("span", "", `${f.match_score ?? 0}%`);
@@ -1790,6 +1809,60 @@ function renderFit() {
   }));
 }
 
+// ---------- Fit: resume tab (ATS check + bullet rewrites) ----------
+async function renderAts() {
+  if (!state.fit) return;
+  let out;
+  try { out = await call("atsCheck", { resume: $("#resume").value, requirements: state.fit.requirements.map((r) => ({ requirement: r.requirement, importance: r.importance })) }); } catch { return; }
+  $("#ats-score").textContent = out.total ? `${out.found} of ${out.total} key terms found (${out.percent}%)` : "No key terms to check";
+  $("#ats-terms").replaceChildren(...out.terms.map((t) => el("span", `ats-term${t.found ? " found" : ""}`, `${t.found ? "✓ " : ""}${t.term}${!t.found && t.must ? " · must-have" : ""}`)));
+}
+
+function renderRewrites() {
+  const list = state.fit?.rewrites || [];
+  $("#rewrite-list").replaceChildren(...list.map((r, n) => {
+    const li = el("li", "rewrite cascade");
+    li.style.setProperty("--i", String(n));
+    const now = el("p", "rw-new");
+    now.append(...withPlaceholders(r.rewrite));
+    const copy = el("button", "link small-link", "Copy");
+    copy.type = "button";
+    copy.addEventListener("click", async () => {
+      try { await call("copyText", { text: r.rewrite }); copy.textContent = "Copied"; } catch { copy.textContent = "Couldn't copy"; }
+      setTimeout(() => { copy.textContent = "Copy"; }, 1600);
+    });
+    const foot = el("div", "rw-foot");
+    foot.append(el("span", "dim small", `Shows: ${r.why}`), copy);
+    li.append(el("p", "rw-old", r.original), now, foot);
+    return li;
+  }));
+  $("#rewrite-run").textContent = list.length ? "Suggest again" : "Suggest stronger bullets";
+  play($("#rewrite-list"));
+}
+
+async function runRewrites() {
+  const provider = $("#provider").value;
+  const button = $("#rewrite-run");
+  button.disabled = true;
+  button.replaceChildren(el("span", "spin"), document.createTextNode("Rewriting…"));
+  setStatus("#rewrite-status", "");
+  window.motion?.thinking(true);
+  try {
+    const out = await call("rewriteBullets", { resume: $("#resume").value, jd: $("#jd").value, provider });
+    state.fit.rewrites = out.rewrites;
+    if (!out.rewrites.length) setStatus("#rewrite-status", "No rewrites passed the checks this time (each must quote a real line and add no new numbers). Try again.");
+    else if (out.removed) setStatus("#rewrite-status", `${out.removed} ${out.removed === 1 ? "suggestion was" : "suggestions were"} dropped for adding facts that aren't in your resume.`);
+    renderRewrites();
+    saveSoon();
+  } catch (err) {
+    setStatus("#rewrite-status", err.message, true);
+  } finally {
+    window.motion?.thinking(false);
+    button.disabled = false;
+    if (button.querySelector(".spin")) button.textContent = state.fit?.rewrites?.length ? "Suggest again" : "Suggest stronger bullets";
+  }
+}
+
 let ringCount = 0;
 // The score ring, like an Apple Watch Activity ring. The number is also in the label for screen readers.
 function ring(score, caption, centre = `${score}%`, under = "match") {
@@ -1876,6 +1949,7 @@ $("#go-chat").addEventListener("click", openChat);
 $("#fit-run").addEventListener("click", runFit);
 $("#fit-recheck").addEventListener("click", () => { fitView("empty"); runFit(); });
 $("#fit-chat").addEventListener("click", openChat);
+$("#rewrite-run").addEventListener("click", runRewrites);
 $("#edit").addEventListener("click", () => go("setup"));
 $("#model-pill").addEventListener("click", () => go("setup", () => { const b = $(".ai-opt[aria-checked=true]") || $(".ai-opt"); if (b) b.focus(); }));
 addEventListener("resize", placeRing);
@@ -1883,6 +1957,7 @@ addEventListener("resize", placeRing);
 for (const b of $$("[data-ivtype]")) b.addEventListener("click", () => { iv.type = b.dataset.ivtype; ivSetOption("data-ivtype", iv.type); renderSetupNotes(); });
 for (const b of $$("[data-ivcount]")) b.addEventListener("click", () => { iv.count = Number(b.dataset.ivcount); ivSetOption("data-ivcount", iv.count); renderSetupNotes(); });
 $("#iv-start").addEventListener("click", startInterview);
+for (const b of $$("[data-ivlevel]")) b.addEventListener("click", () => { iv.level = b.dataset.ivlevel; ivSetOption("data-ivlevel", iv.level); renderSetupNotes(); });
 $("#iv-probe").addEventListener("change", () => { iv.probe = $("#iv-probe").checked; });
 $("#iv-answer").addEventListener("input", updateWords);
 $("#iv-answer").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !$("#iv-right").disabled) { e.preventDefault(); ivRight(); } });

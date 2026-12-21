@@ -7,7 +7,8 @@ test("strictSchema locks every object, including nested ones", () => {
   const s = strictSchema(FEEDBACK_SCHEMA);
   assert.equal(s.additionalProperties, false);
   assert.equal(s.properties.scores.additionalProperties, false);
-  assert.deepEqual(s.properties.scores.required, ["relevance", "structure", "specificity", "role_fit"]);
+  assert.deepEqual(s.properties.scores.required, ["relevance", "structure", "specificity", "role_fit", "credibility", "standout"]);
+  assert.equal(s.properties.drill.additionalProperties, false);
   assert.equal(FEEDBACK_SCHEMA.additionalProperties, undefined); // the original is not changed
 });
 

@@ -8,6 +8,8 @@ import * as M from "./mock-data.js";
 
 export const LIMITS = { resume: 12_000, jd: 8_000, question: 1_000, answer: 4_000, message: 2_000, turns: 10 };
 const TYPES = ["mixed", "behavioral", "technical"];
+const LEVEL_IDS = ["entry", "mid", "senior"];
+export const SCORE_KEYS = ["relevance", "structure", "specificity", "role_fit", "credibility", "standout"];
 const COUNTS = [3, 5, 8];
 
 // Trim and cap a text input. The screens show the limits; this is the backstop.
@@ -70,14 +72,15 @@ export async function analyzeFit({ resume, jd, provider, model }) {
 }
 
 // ---------- Mock Interview: questions ----------
-export async function generateQuestions({ resume, jd, type = "mixed", count = 5, provider, model }) {
+export async function generateQuestions({ resume, jd, type = "mixed", count = 5, level = "entry", provider, model }) {
   resume = clean(resume, LIMITS.resume, "your resume");
   jd = clean(jd, LIMITS.jd, "the job description");
   if (!TYPES.includes(type)) type = "mixed";
   count = COUNTS.includes(Number(count)) ? Number(count) : 5;
+  if (!LEVEL_IDS.includes(level)) level = "entry";
 
   const out = await ask({
-    provider, model, system: P.QUESTIONS_SYSTEM, prompt: P.questionsPrompt({ resume, jd, type, count }), schema: P.QUESTIONS_SCHEMA,
+    provider, model, system: P.QUESTIONS_SYSTEM, prompt: P.questionsPrompt({ resume, jd, type, count, level }), schema: P.QUESTIONS_SCHEMA,
     mock: () => M.mockQuestions({ resume, jd, type, count }),
   });
   if (!out.input_ok) return { ...notUsable(out.input_problem), role_title: "", questions: [] };
@@ -120,7 +123,8 @@ export async function followUp({ resume, jd, question, answer, provider, model }
   return { needed: true, follow_up: q, about };
 }
 
-export async function getFeedback({ resume, jd, question, answer, followUp: probe = "", followAnswer = "", provider, model }) {
+export async function getFeedback({ resume, jd, question, answer, followUp: probe = "", followAnswer = "", level = "entry", provider, model }) {
+  if (!LEVEL_IDS.includes(level)) level = "entry";
   resume = clean(resume, LIMITS.resume, "your resume");
   jd = clean(jd, LIMITS.jd, "the job description");
   question = clean(question, LIMITS.question, "a question");
@@ -130,7 +134,7 @@ export async function getFeedback({ resume, jd, question, answer, followUp: prob
   const said = followAnswer ? `${answer}\n${followAnswer}` : answer; // everything the candidate said
 
   const out = await ask({
-    provider, model, system: P.FEEDBACK_SYSTEM, prompt: P.feedbackPrompt({ resume, jd, question, answer, followUp: probe, followAnswer }), schema: P.FEEDBACK_SCHEMA,
+    provider, model, system: P.FEEDBACK_SYSTEM, prompt: P.feedbackPrompt({ resume, jd, question, answer, followUp: probe, followAnswer, level }), schema: P.FEEDBACK_SCHEMA,
     mock: () => M.mockFeedback({ resume, answer: said }),
   });
   // Scores are already checked to be whole numbers from 1 to 5 by validate() in ai.js.
@@ -138,7 +142,7 @@ export async function getFeedback({ resume, jd, question, answer, followUp: prob
   const improved = out.improved_answer.trim();
   return {
     scores: s,
-    average: Math.round(((s.relevance + s.structure + s.specificity + s.role_fit) / 4) * 10) / 10,
+    average: Math.round((SCORE_KEYS.reduce((n, k) => n + s[k], 0) / SCORE_KEYS.length) * 10) / 10,
     verdict: out.verdict.trim(),
     strengths: tidy(out.strengths, 3),
     gaps: tidy(out.gaps, 3),
@@ -146,7 +150,26 @@ export async function getFeedback({ resume, jd, question, answer, followUp: prob
     placeholders: placeholdersIn(improved),
     used_evidence: groundedOnly(out.used_evidence, resume, said),
     unverified_numbers: unverifiedNumbers(improved, resume, said, question), // shown as a warning
+    // One exercise for the weakest area. Its focus must be a real score key; otherwise use the lowest score.
+    drill: { focus: SCORE_KEYS.includes(out.drill.focus) ? out.drill.focus : SCORE_KEYS.reduce((lo, k) => (s[k] < s[lo] ? k : lo)), exercise: out.drill.exercise.trim().slice(0, 400) },
   };
+}
+
+// ---------- Resume bullet rewrites ----------
+// Each suggestion must quote a real resume line, and may not add numbers that aren't in it.
+// Anything else is dropped: a rewrite that invents results would hurt, not help.
+export async function rewriteBullets({ resume, jd, provider, model }) {
+  resume = clean(resume, LIMITS.resume, "your resume");
+  jd = clean(jd, LIMITS.jd, "the job description");
+  const out = await ask({
+    provider, model, system: P.BULLETS_SYSTEM, prompt: P.bulletsPrompt({ resume, jd }), schema: P.BULLETS_SCHEMA,
+    mock: () => M.mockBullets({ resume }),
+  });
+  const rewrites = out.rewrites
+    .map((r) => ({ original: r.original.trim(), rewrite: r.rewrite.trim().slice(0, 300), why: r.why.trim().slice(0, 160) }))
+    .filter((r) => r.original && r.rewrite && isGrounded(r.original, resume) && !unverifiedNumbers(r.rewrite, r.original).length)
+    .map((r) => ({ ...r, original: r.original.replace(/^[-•*]\s*/, ""), placeholders: placeholdersIn(r.rewrite) })); // show the line without its bullet mark
+  return { rewrites, removed: out.rewrites.length - rewrites.length };
 }
 
 // ---------- Coach Chat ----------

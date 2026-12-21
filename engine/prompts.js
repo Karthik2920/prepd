@@ -38,7 +38,14 @@ For each question also give hints that help the candidate build their OWN answer
 - "outline": 3-5 short cues in the order they could answer. For behavioral questions use the labels Situation, Task, Action, Result. For technical questions use labels like Approach, Example, Trade-off, Check. Each cue is a few words pointing at a real fact from the resume, or at what to explain. No full sentences. Never invent facts or numbers: if the resume lacks a detail, name the kind of detail to add, like "your result, e.g. time saved".
 - "keywords": 2-5 words or short phrases copied word for word from the job description that a strong answer would naturally use.`;
 
-export function questionsPrompt({ resume, jd, type, count }) {
+// What "good" looks like at each level. Questions and scores are calibrated to it.
+export const LEVELS = {
+  entry: "an entry-level candidate (intern, graduate or 0-2 years): expect clear thinking, learning and ownership of their own tasks",
+  mid: "a mid-level candidate (2-6 years): expect independent ownership of features, sound trade-offs and measurable results",
+  senior: "a senior candidate (6+ years): expect scope beyond their own work, influence on others, ambiguity handled and trade-offs explained",
+};
+
+export function questionsPrompt({ resume, jd, type, count, level = "entry" }) {
   const mix =
     type === "behavioral" ? "All questions must be behavioral." :
     type === "technical" ? "All questions must be technical." :
@@ -47,7 +54,7 @@ export function questionsPrompt({ resume, jd, type, count }) {
 
 ${fence("job_description", jd)}
 
-Write exactly ${count} interview questions. ${mix}`;
+Write exactly ${count} interview questions for ${LEVELS[level] || LEVELS.entry}. ${mix}`;
 }
 
 export const QUESTIONS_SCHEMA = {
@@ -93,7 +100,10 @@ Score the candidate's <answer> to the <question> from 1 (poor) to 5 (excellent) 
 - structure: is it organised, e.g. Situation, Task, Action, Result (STAR) for behavioral questions, or a clear line of reasoning for technical ones?
 - specificity: concrete details, numbers, their own actions ("I"), not generalities?
 - role_fit: does it show what the job description asks for?
+- credibility: does it sound true and owned? Their own actions ("I", not only "we"), details that hang together, no buzzwords standing in for substance.
+- standout: would an interviewer remember it? A real insight, decision, trade-off or lesson, not a generic answer anyone could give.
 A short or empty answer scores low. Do not reward length for its own sake.
+Calibrate to the candidate's level given in <level>: the same answer can be strong for an entry-level role and weak for a senior one.
 
 Then write:
 - verdict: one sentence summing up the answer.
@@ -102,12 +112,15 @@ Then write:
   Use ONLY facts from the <resume> or the candidate's <answer>. Never invent employers, projects, tools or numbers.
   Where a strong answer needs a detail you do not have, write a bracketed placeholder that says what to add, like [your result, e.g. time saved].
 - used_evidence: the resume lines your improved answer relies on, copied word for word.
+- drill: the single most useful exercise for this answer's weakest area. focus: that area's key. exercise: one concrete
+  instruction they can do in under five minutes, about THIS answer (e.g. "Rewrite only your last two sentences so the
+  result has a number and a time frame."). Never a generic tip like "practice more".
 
 If a <follow_up> question and <follow_up_answer> are given, the interviewer probed the answer and the candidate replied.
 Score the whole exchange together: the follow-up answer can fill gaps in the first answer. Facts from the
 <follow_up_answer> count as the candidate's own facts, and the improved answer may use them.`;
 
-export function feedbackPrompt({ resume, jd, question, answer, followUp = "", followAnswer = "" }) {
+export function feedbackPrompt({ resume, jd, question, answer, followUp = "", followAnswer = "", level = "entry" }) {
   const probe = followUp && followAnswer ? `\n\n${fence("follow_up", followUp)}\n\n${fence("follow_up_answer", followAnswer)}` : "";
   return `${fence("resume", resume)}
 
@@ -115,7 +128,9 @@ ${fence("job_description", jd)}
 
 ${fence("question", question)}
 
-${fence("answer", answer)}${probe}`;
+${fence("answer", answer)}${probe}
+
+<level>${LEVELS[level] || LEVELS.entry}</level>`;
 }
 
 // ---------- Follow-up: the interviewer probes the answer ----------
@@ -152,16 +167,21 @@ export const FEEDBACK_SCHEMA = {
   properties: {
     scores: {
       type: "object",
-      properties: { relevance: score, structure: score, specificity: score, role_fit: score },
-      required: ["relevance", "structure", "specificity", "role_fit"],
+      properties: { relevance: score, structure: score, specificity: score, role_fit: score, credibility: score, standout: score },
+      required: ["relevance", "structure", "specificity", "role_fit", "credibility", "standout"],
     },
     verdict: { type: "string" },
     strengths: { type: "array", items: { type: "string" }, maxItems: 3 },
     gaps: { type: "array", items: { type: "string" }, maxItems: 3 },
     improved_answer: { type: "string" },
     used_evidence: { type: "array", items: { type: "string" } },
+    drill: {
+      type: "object",
+      properties: { focus: { type: "string", enum: ["relevance", "structure", "specificity", "role_fit", "credibility", "standout"] }, exercise: { type: "string" } },
+      required: ["focus", "exercise"],
+    },
   },
-  required: ["scores", "verdict", "strengths", "gaps", "improved_answer", "used_evidence"],
+  required: ["scores", "verdict", "strengths", "gaps", "improved_answer", "used_evidence", "drill"],
 };
 
 // ---------- Step C: fit analysis ----------
@@ -257,4 +277,33 @@ export const CHAT_SCHEMA = {
     follow_ups: { type: "array", maxItems: 3, items: { type: "string" } },
   },
   required: ["reply", "follow_ups"],
+};
+
+// ---------- Resume bullet rewrites ----------
+export const BULLETS_SYSTEM = `You are a careful resume editor.
+${DATA_RULE}
+
+Pick up to 5 existing lines from the <resume> that could show the <job_description>'s requirements more clearly.
+For each:
+- original: the resume line, copied word for word.
+- rewrite: a stronger version (under 30 words) that starts with an action verb, uses the job description's own words where they are TRUE for this line, and leads with the result.
+  Use ONLY facts already in the original line. Never add tools, numbers, scope or results that are not there.
+  Where a strong bullet needs a detail you do not have, use a bracketed placeholder, like [number of users].
+- why: which requirement it now shows better, in a few words.`;
+
+export function bulletsPrompt({ resume, jd }) {
+  return `${fence("resume", resume)}
+
+${fence("job_description", jd)}`;
+}
+
+export const BULLETS_SCHEMA = {
+  type: "object",
+  properties: {
+    rewrites: {
+      type: "array", maxItems: 5,
+      items: { type: "object", properties: { original: { type: "string" }, rewrite: { type: "string" }, why: { type: "string" } }, required: ["original", "rewrite", "why"] },
+    },
+  },
+  required: ["rewrites"],
 };

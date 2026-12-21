@@ -12,6 +12,7 @@ const stories = [
 test("keywords skip filler words and fold simple plurals", () => {
   assert.deepEqual([...keywordsOf("Tell me about a time you fixed bugs for users")], ["fixed", "bug", "user"]);
   assert.deepEqual([...keywordsOf("status process analysis")], ["status", "process", "analysis"]);
+  assert.deepEqual([...keywordsOf("APIs Kubernetes")], ["api", "kubernetes"]);
 });
 
 test("the right story comes first, with the words that matched", () => {
