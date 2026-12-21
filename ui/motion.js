@@ -102,6 +102,11 @@
     });
   }
 
-  window.motion = { page, headline, settle, ring, flare, thinking, pop };
+  // Something new appears inside the current screen (the follow-up card): it rises in.
+  function reveal(el) {
+    if (ok() && el) gsap.fromTo(el, { y: 18, opacity: 0, scale: 0.98 }, { y: 0, opacity: 1, scale: 1, duration: 0.7, ease: "expo.out", clearProps: "transform,opacity" });
+  }
+
+  window.motion = { page, headline, settle, ring, flare, thinking, pop, reveal };
   press();
 })();

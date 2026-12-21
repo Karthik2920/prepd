@@ -6,7 +6,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { detectProviders } from "../engine/ai.js";
-import { analyzeFit, generateQuestions, getFeedback, chat } from "../engine/coach.js";
+import { analyzeFit, generateQuestions, followUp, getFeedback, chat } from "../engine/coach.js";
 import { SAMPLE_RESUME, SAMPLE_JD } from "../engine/sample.js";
 import { extractResumeText } from "../engine/extract/resume-file.js";
 import { fetchJobPosting } from "../engine/extract/job-page.js";
@@ -50,6 +50,7 @@ const API = {
   forgetData: () => (saving = saving.catch(() => {}).then(() => deleteStore(dataFile())).then(() => true)),
   analyzeFit,
   generateQuestions,
+  followUp,
   getFeedback,
   chat,
 };
@@ -228,7 +229,13 @@ function runSmokeTest(win) {
       await js(`{ const a = document.querySelector("#iv-answer"); a.value = ${JSON.stringify(answer)}; a.dispatchEvent(new Event("input")); } 1`);
       await shot("9-interview-question-light");
       await js(`document.querySelector("#iv-right").click(); 1`);
+      // The interviewer probes the answer; reply, then get feedback on the whole exchange.
+      await waitFor(() => js(`!document.querySelector("#iv-follow").hidden`));
+      await new Promise((r) => setTimeout(r, 900));
+      await shot("9d-interview-follow-up-light");
+      await js(`{ const a = document.querySelector("#iv-answer"); a.value = "I owned the fix end to end. Support tickets about logins dropped by 35% within a week."; a.dispatchEvent(new Event("input")); document.querySelector("#iv-right").click(); } 1`);
       await waitFor(() => js(`!document.querySelector("#iv-feedback-view").hidden`));
+      console.log("SMOKE follow-up:", await js(`document.querySelector("#iv-follow-q").textContent + " || in feedback: " + (document.querySelector(".follow-note")?.textContent || "none") + " || number warning: " + (document.querySelector("#iv-warn").hidden ? "none" : document.querySelector("#iv-warn").textContent)`));
       await shot("10-interview-feedback-light");
       nativeTheme.themeSource = "dark";
       await shot("10-interview-feedback-dark");
@@ -249,8 +256,12 @@ function runSmokeTest(win) {
         console.log("SMOKE voice:", await js(`document.querySelector("#iv-status").textContent + " || " + document.querySelector("#iv-answer").value`));
         await shot("9c-interview-after-voice-light");
         await js(`document.querySelector("#iv-right").click(); 1`);
+        await waitFor(() => js(`!document.querySelector("#iv-follow").hidden`));
+        await js(`document.querySelector("#iv-left").click(); 1`); // skip the follow-up this time
       } else {
         await js(`{ const a = document.querySelector("#iv-answer"); a.value = ${JSON.stringify(answer + " It took two days and I shipped the fix with a test.")}; a.dispatchEvent(new Event("input")); document.querySelector("#iv-right").click(); } 1`);
+        await waitFor(() => js(`!document.querySelector("#iv-follow").hidden`));
+        await js(`document.querySelector("#iv-left").click(); 1`); // skip the follow-up this time
       }
       await waitFor(() => js(`!document.querySelector("#iv-feedback-view").hidden`));
       await js(`document.querySelector("#iv-right").click(); 1`); // see summary

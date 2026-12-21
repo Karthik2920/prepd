@@ -101,15 +101,37 @@ export async function generateQuestions({ resume, jd, type = "mixed", count = 5,
 }
 
 // ---------- Mock Interview: feedback ----------
-export async function getFeedback({ resume, jd, question, answer, provider, model }) {
+// ---------- Follow-up question ----------
+// The interviewer probes one thing the candidate actually said. The AI must quote the words it's
+// asking about; if that quote isn't really in the answer, the follow-up is dropped (no follow-up
+// is better than one about something the candidate never said).
+export async function followUp({ resume, jd, question, answer, provider, model }) {
+  resume = clean(resume, LIMITS.resume, "", false);
+  jd = clean(jd, LIMITS.jd, "the job description");
+  question = clean(question, LIMITS.question, "a question");
+  answer = clean(answer, LIMITS.answer, "your answer");
+  const out = await ask({
+    provider, model, system: P.FOLLOWUP_SYSTEM, prompt: P.followUpPrompt({ resume, jd, question, answer }), schema: P.FOLLOWUP_SCHEMA,
+    mock: () => M.mockFollowUp({ answer }),
+  });
+  const q = out.follow_up.trim().slice(0, 300);
+  const about = out.about.trim();
+  if (!out.needed || !q || !about || !isGrounded(about, answer)) return { needed: false, follow_up: "", about: "" };
+  return { needed: true, follow_up: q, about };
+}
+
+export async function getFeedback({ resume, jd, question, answer, followUp: probe = "", followAnswer = "", provider, model }) {
   resume = clean(resume, LIMITS.resume, "your resume");
   jd = clean(jd, LIMITS.jd, "the job description");
   question = clean(question, LIMITS.question, "a question");
   answer = clean(answer, LIMITS.answer, "your answer"); // empty answers never reach the AI
+  probe = clean(probe, LIMITS.question, "", false);
+  followAnswer = clean(followAnswer, LIMITS.answer, "", false);
+  const said = followAnswer ? `${answer}\n${followAnswer}` : answer; // everything the candidate said
 
   const out = await ask({
-    provider, model, system: P.FEEDBACK_SYSTEM, prompt: P.feedbackPrompt({ resume, jd, question, answer }), schema: P.FEEDBACK_SCHEMA,
-    mock: () => M.mockFeedback({ resume, answer }),
+    provider, model, system: P.FEEDBACK_SYSTEM, prompt: P.feedbackPrompt({ resume, jd, question, answer, followUp: probe, followAnswer }), schema: P.FEEDBACK_SCHEMA,
+    mock: () => M.mockFeedback({ resume, answer: said }),
   });
   // Scores are already checked to be whole numbers from 1 to 5 by validate() in ai.js.
   const s = out.scores;
@@ -122,8 +144,8 @@ export async function getFeedback({ resume, jd, question, answer, provider, mode
     gaps: tidy(out.gaps, 3),
     improved_answer: improved,
     placeholders: placeholdersIn(improved),
-    used_evidence: groundedOnly(out.used_evidence, resume, answer),
-    unverified_numbers: unverifiedNumbers(improved, resume, answer, question), // shown as a warning
+    used_evidence: groundedOnly(out.used_evidence, resume, said),
+    unverified_numbers: unverifiedNumbers(improved, resume, said, question), // shown as a warning
   };
 }
 

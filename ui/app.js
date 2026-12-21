@@ -360,7 +360,7 @@ async function useJob() {
 }
 
 // ---------- page 4: mock interview ----------
-const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], hideHints: false, sessionId: "", date: 0, finished: false };
+const iv = { type: "mixed", count: 5, questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], probe: true, stage: "answer", hideHints: false, sessionId: "", date: 0, finished: false };
 const RUBRIC = [
   ["relevance", "Answers the question"],
   ["structure", "Structure (STAR)"],
@@ -414,7 +414,7 @@ async function startInterview() {
   try {
     const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, provider });
     if (!out.input_ok) return setStatus("#iv-setup-status", out.input_problem, true);
-    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], sessionId: newId(), date: Date.now(), finished: false });
+    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], followUps: [], sessionId: newId(), date: Date.now(), finished: false });
     saveSoon();
     stop();
     ivShow("question", "forward", renderQuestion);
@@ -453,6 +453,11 @@ function renderQuestion() {
   applyHints();
   play($("#iv-hints-body"));
   cancelRecording();
+  iv.stage = "answer";
+  $("#iv-follow").hidden = true;
+  $("#iv-answer-label").textContent = "Your answer";
+  $("#iv-aim").textContent = "aim for 150–300";
+  $("#iv-answer").placeholder = "Type, or press Speak and answer out loud. For a story, try Situation → Task → Action → Result.";
   $("#iv-answer").value = iv.answers[iv.i] || "";
   setStatus("#iv-status", "");
   $("#iv-answer-view").hidden = false;
@@ -480,17 +485,73 @@ function updateWords() {
 
 async function submitAnswer() {
   if (rec.stream) await stopRecording();
-  const answer = $("#iv-answer").value.trim();
+  const typed = $("#iv-answer").value.trim();
   const q = iv.questions[iv.i];
   const provider = $("#provider").value;
   const label = $("#provider").selectedOptions[0]?.textContent || "the AI";
-  iv.answers[iv.i] = answer;
+  const ctx = { resume: $("#resume").value, jd: $("#jd").value, question: q.question, provider };
   state.busy = true;
   $("#iv-right").disabled = true;
   setStatus("#iv-status", "");
-  const stop = think(provider === "mock" ? "Reading your answer" : `${label} is reading your answer`, provider === "mock" ? "" : "About 10–15 seconds.", "#iv-thinking", FEEDBACK_STEPS);
+
+  // First answer, with follow-ups on: the interviewer may probe before giving feedback.
+  if (iv.stage === "answer") {
+    iv.answers[iv.i] = typed;
+    iv.followUps[iv.i] = null;
+    if (iv.probe) {
+      const stop = think(provider === "mock" ? "The interviewer is listening" : `${label} is listening`, "", "#iv-thinking", ["Reading your answer", "Deciding what to ask next"]);
+      try {
+        const fu = await call("followUp", { ...ctx, answer: typed });
+        stop();
+        if (fu.needed) {
+          iv.followUps[iv.i] = { question: fu.follow_up, about: fu.about, answer: "" };
+          saveSoon();
+          showFollowUp();
+          return;
+        }
+      } catch {
+        // No follow-up this time; go straight on to feedback.
+      } finally {
+        stop();
+        state.busy = false;
+        updateWords();
+      }
+      state.busy = true;
+    }
+  } else {
+    iv.followUps[iv.i].answer = typed; // the reply to the follow-up
+  }
+  await giveFeedback(ctx, label);
+}
+
+// The interviewer's follow-up: the first answer shrinks into a quote, the box clears for the reply.
+function showFollowUp() {
+  const fu = iv.followUps[iv.i];
+  iv.stage = "follow";
+  $("#iv-first").textContent = iv.answers[iv.i];
+  $("#iv-follow-q").textContent = fu.question;
+  $("#iv-follow").hidden = false;
+  $("#iv-answer-label").textContent = "Your reply";
+  $("#iv-aim").textContent = "a few sentences";
+  $("#iv-answer").value = "";
+  $("#iv-answer").placeholder = "Answer the follow-up, typed or spoken.";
+  $("#iv-left").textContent = "Skip follow-up ›";
+  $("#iv-left").dataset.action = "skip-follow";
+  $("#iv-right").textContent = "Get feedback";
+  setStatus("#iv-status", "");
+  updateWords();
+  window.motion?.reveal($("#iv-follow"));
+  $("#iv-answer").focus();
+}
+
+async function giveFeedback(ctx, label) {
+  const fu = iv.followUps[iv.i];
+  const answer = iv.answers[iv.i];
+  state.busy = true;
+  $("#iv-right").disabled = true;
+  const stop = think(ctx.provider === "mock" ? "Reading your answer" : `${label} is reading your answer`, ctx.provider === "mock" ? "" : "About 10–15 seconds.", "#iv-thinking", FEEDBACK_STEPS);
   try {
-    const fb = await call("getFeedback", { resume: $("#resume").value, jd: $("#jd").value, question: q.question, answer, provider });
+    const fb = await call("getFeedback", { ...ctx, answer, followUp: fu?.answer ? fu.question : "", followAnswer: fu?.answer || "" });
     iv.feedback[iv.i] = fb;
     saveSoon();
     stop();
@@ -532,6 +593,12 @@ function renderFeedback(fb) {
   // What worked, what to add.
   const notes = $("#iv-notes");
   notes.replaceChildren(el("p", "verdict", fb.verdict));
+  const fu = iv.followUps[iv.i];
+  if (fu?.answer) {
+    const p = el("p", "follow-note");
+    p.append(el("span", "follow-tag hot", "Follow-up"), document.createTextNode(fu.question));
+    notes.append(p);
+  }
   const list = (title, items) => {
     if (!items.length) return;
     const ul = el("ul");
@@ -567,6 +634,11 @@ function nextQuestion() {
 
 function ivLeft() {
   const action = $("#iv-left").dataset.action;
+  if (action === "skip-follow") {
+    iv.followUps[iv.i] = null; // feedback on the first answer alone
+    giveFeedback({ resume: $("#resume").value, jd: $("#jd").value, question: iv.questions[iv.i].question, provider: $("#provider").value }, $("#provider").selectedOptions[0]?.textContent || "the AI");
+    return;
+  }
   if (action === "retry") {
     const back = () => { $("#iv-feedback-view").hidden = true; $("#iv-answer-view").hidden = false; renderQuestion(); };
     transition(back);
@@ -822,6 +894,8 @@ function reportText() {
     const fb = iv.feedback[n];
     lines.push(`Q${n + 1}. ${q.question}`);
     if (!fb) { lines.push("Skipped.", ""); return; }
+    const fu = iv.followUps[n];
+    if (fu?.answer) lines.push(`Follow-up: ${fu.question}`, `Your reply: ${fu.answer}`);
     lines.push(`Score: ${fb.average.toFixed(1)} / 5 (${RUBRIC.map(([k, name]) => `${name} ${fb.scores[k]}`).join(", ")})`, `Verdict: ${fb.verdict}`);
     if (fb.gaps.length) lines.push(`To add: ${fb.gaps.join("; ")}`);
     lines.push("Stronger answer:", fb.improved_answer, "");
@@ -1083,7 +1157,7 @@ function capture() {
   if (!job) return;
   Object.assign(job, { jd, title: firstLine(jd), company: companyOf(jd), source: state.jobSource || null, updatedAt: Date.now(), fit: state.fit, fitKey: state.fitKey });
   if (iv.questions.length && iv.sessionId) {
-    const record = { id: iv.sessionId, date: iv.date, type: iv.type, count: iv.questions.length, role: iv.role, questions: iv.questions, answers: iv.answers, feedback: iv.feedback, finished: Boolean(iv.finished) };
+    const record = { id: iv.sessionId, date: iv.date, type: iv.type, count: iv.questions.length, role: iv.role, questions: iv.questions, answers: iv.answers, feedback: iv.feedback, followUps: iv.followUps, finished: Boolean(iv.finished) };
     const at = job.interviews.findIndex((x) => x.id === iv.sessionId);
     if (at >= 0) job.interviews[at] = record; else job.interviews.push(record);
   }
@@ -1239,7 +1313,7 @@ function renderHistory() {
     const when = new Date(x.date || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     b.append(el("span", "hist-date", when), el("span", "hist-what", `${x.type[0]?.toUpperCase() || ""}${x.type.slice(1)} · ${scores.length} of ${x.questions.length} answered`), el("span", "score-chip", avg.toFixed(1)));
     b.addEventListener("click", () => {
-      Object.assign(iv, { questions: x.questions, answers: x.answers, feedback: x.feedback, role: x.role, type: x.type, i: x.questions.length - 1, sessionId: x.id, date: x.date, finished: true });
+      Object.assign(iv, { questions: x.questions, answers: x.answers, feedback: x.feedback, followUps: x.followUps || [], role: x.role, type: x.type, i: x.questions.length - 1, sessionId: x.id, date: x.date, finished: true });
       ivShow("summary", "forward", renderSummary);
     });
     return b;
@@ -1567,6 +1641,7 @@ addEventListener("resize", placeRing);
 for (const b of $$("[data-ivtype]")) b.addEventListener("click", () => { iv.type = b.dataset.ivtype; ivSetOption("data-ivtype", iv.type); renderSetupNotes(); });
 for (const b of $$("[data-ivcount]")) b.addEventListener("click", () => { iv.count = Number(b.dataset.ivcount); ivSetOption("data-ivcount", iv.count); renderSetupNotes(); });
 $("#iv-start").addEventListener("click", startInterview);
+$("#iv-probe").addEventListener("change", () => { iv.probe = $("#iv-probe").checked; });
 $("#iv-answer").addEventListener("input", updateWords);
 $("#iv-answer").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !$("#iv-right").disabled) { e.preventDefault(); ivRight(); } });
 $("#iv-left").addEventListener("click", () => { cancelRecording(); ivLeft(); });

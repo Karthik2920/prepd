@@ -248,6 +248,7 @@
               <button type="button" data-ivcount="8" aria-pressed="false">8</button>
             </div>
             <p class="dim small" id="iv-count-note"></p>
+            <label class="switch"><input type="checkbox" id="iv-probe" checked><span class="track" aria-hidden="true"></span>Follow-up questions <span class="dim small">The interviewer probes your answers, like a real one.</span></label>
           </div>
           <div class="panel history" id="iv-history" hidden>
             <p class="eyebrow">Past practice for this job</p>
@@ -283,9 +284,9 @@
         <div class="page-body q-grid" id="iv-answer-view">
           <div class="panel answer-panel">
             <div class="panel-top">
-              <label for="iv-answer" class="field-label">Your answer</label>
+              <label for="iv-answer" class="field-label" id="iv-answer-label">Your answer</label>
               <div class="answer-tools">
-                <p class="meta"><span id="iv-words">0</span> words · aim for 150–300</p>
+                <p class="meta"><span id="iv-words">0</span> words · <span id="iv-aim">aim for 150–300</span></p>
                 <button type="button" class="btn sm speak" id="iv-speak">
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
                   Speak
@@ -298,6 +299,10 @@
               <canvas class="wave" id="iv-wave" width="600" height="56" aria-hidden="true"></canvas>
               <span class="rec-note" id="iv-rec-note"></span>
               <button type="button" class="btn sm stop" id="iv-stop">Stop</button>
+            </div>
+            <div class="follow-card" id="iv-follow" hidden>
+              <p class="follow-first"><span class="follow-tag">You said</span><span id="iv-first"></span></p>
+              <p class="follow-q"><span class="follow-tag hot">Follow-up</span><span id="iv-follow-q"></span></p>
             </div>
             <textarea id="iv-answer" maxlength="4000" placeholder="Type, or press Speak and answer out loud. For a story, try Situation → Task → Action → Result."></textarea>
             <p class="status" id="iv-status" role="status" aria-live="polite"></p>

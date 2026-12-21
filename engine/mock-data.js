@@ -80,6 +80,13 @@ export function mockQuestions({ resume, jd, type, count }) {
   return { input_ok: true, input_problem: "", role_title: short(title, 60), questions };
 }
 
+// A realistic probe for practice mode: about the answer's first sentence, quoted word for word.
+export function mockFollowUp({ answer }) {
+  const words = String(answer).split(/\s+/).filter(Boolean);
+  if (words.length < 4) return { needed: false, about: "", follow_up: "" };
+  return { needed: true, about: words.slice(0, Math.min(8, words.length)).join(" "), follow_up: "(Mock) What was your own part in that, and how did you know it worked?" };
+}
+
 export function mockFeedback({ resume, answer }) {
   const n = String(answer).split(/\s+/).filter(Boolean).length;
   const base = n < 40 ? 2 : n < 120 ? 3 : 4;

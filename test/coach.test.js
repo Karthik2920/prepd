@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyzeFit, generateQuestions, getFeedback, chat, matchScore } from "../engine/coach.js";
+import { analyzeFit, generateQuestions, followUp, getFeedback, chat, matchScore } from "../engine/coach.js";
 import { SAMPLE_RESUME as resume, SAMPLE_JD as jd } from "../engine/sample.js";
 import { isGrounded } from "../engine/ground.js";
 
@@ -120,4 +120,26 @@ test("mock mode builds realistic output whose quotes pass the grounding guard", 
     assert.ok(q.evidence.length && q.jd_link);
     assert.ok(isGrounded(q.evidence[0], resume));
   }
+});
+
+test("follow-up: kept only when it quotes the candidate's own words", async () => {
+  const answer = "I fixed a login bug that locked out users, and the tickets went down.";
+  const real = await followUp({ resume, jd, question: "Tell me about a bug.", answer,
+    provider: fakeAi({ needed: true, about: "the tickets went down", follow_up: " By how much, and how did you measure it? " }) });
+  assert.deepEqual(real, { needed: true, follow_up: "By how much, and how did you measure it?", about: "the tickets went down" });
+  // About something they never said: dropped.
+  const invented = await followUp({ resume, jd, question: "Tell me about a bug.", answer,
+    provider: fakeAi({ needed: true, about: "migrated the database to Postgres", follow_up: "Why Postgres?" }) });
+  assert.equal(invented.needed, false);
+  const notNeeded = await followUp({ resume, jd, question: "q", answer, provider: fakeAi({ needed: false, about: "", follow_up: "" }) });
+  assert.equal(notNeeded.needed, false);
+});
+
+test("feedback: the follow-up exchange is sent and its facts count as the candidate's own", async () => {
+  const ai = fakeAi({ scores: { relevance: 4, structure: 4, specificity: 4, role_fit: 4 }, verdict: "Good.", strengths: [], gaps: [],
+    improved_answer: "Tickets dropped by 35% after my fix.", used_evidence: [] });
+  const out = await getFeedback({ resume, jd, question: "Tell me about a bug.", answer: "I fixed a login bug.",
+    followUp: "How did you measure it?", followAnswer: "Support tickets dropped by 35% the next week.", provider: ai });
+  assert.ok(ai.seen.prompt.includes("<follow_up>") && ai.seen.prompt.includes("<follow_up_answer>"));
+  assert.deepEqual(out.unverified_numbers, []); // 35 came from the follow-up answer
 });
