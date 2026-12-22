@@ -459,6 +459,52 @@ function runSmokeTest(win) {
       console.log("SMOKE new chat:", await js(`document.querySelectorAll(".msg").length + " messages, starters shown: " + !document.querySelector("#chat-starters").hidden`));
       nativeTheme.themeSource = "light";
 
+      // Small windows: every page's main buttons must stay visible and clickable (nothing may cover them).
+      nativeTheme.themeSource = "light";
+      const [bigW, bigH] = win.getSize();
+      // Measure layout with "Reduce motion" on, so page changes are instant and nothing is mid-animation.
+      win.webContents.debugger.attach("1.3");
+      await win.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      win.setSize(1024, 640);
+      await new Promise((r) => setTimeout(r, 500));
+      const reach = (sels) => js(`(${(list) => list.map((sel) => {
+        const n = document.querySelector(sel);
+        if (!n || !n.offsetParent) return `${sel}: not shown`;
+        const r = n.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const inView = r.bottom <= innerHeight && r.top >= 0;
+        return `${sel}: ${inView && (top === n || n.contains(top)) ? "ok" : `BLOCKED by ${top ? top.className || top.tagName : "nothing"}${inView ? "" : " (off screen)"}`}`;
+      }).join(", ")})(${JSON.stringify(sels)})`);
+      const pages = [
+        ["setup", ["#go-interview", "#analyze", "#go-chat"]],
+        ["interview", ["#iv-start", "#iv-debrief-open"]],
+        ["stories", ["#story-save", "#kit-pitch"]],
+        ["chat", ["#chat-send", "#chat-speak"]],
+        ["fit", ["#to-interview", "#fit-chat", "#edit"]],
+      ];
+      const layout = [];
+      for (const [pg, sels] of pages) {
+        await js(`document.querySelector("[data-go=${pg}]").click(); 1`);
+        await new Promise((r) => setTimeout(r, 700));
+        // The interview page shows whichever view you were on: check that view's own buttons.
+        const view = pg === "interview" ? await js(`["setup", "question", "summary", "debrief"].find((v) => !document.querySelector("#iv-" + v).hidden)`) : "";
+        const check = pg !== "interview" ? sels : view === "setup" ? sels : view === "question" ? ["#iv-right", "#iv-left"] : view === "summary" ? ["#iv-copy", "#iv-export", "#iv-again"] : ["#debrief-back"];
+        layout.push(`${pg}${view ? ` (${view})` : ""} → ${await reach(check)}`);
+        await shot(`17-small-${pg}`);
+      }
+      // The interview setup itself (the screen from the bug report), whatever view the interview was on.
+      await js(`document.querySelector("[data-go=interview]").click(); 1`);
+      await new Promise((r) => setTimeout(r, 500));
+      await js(`{ for (const v of ["question", "summary", "debrief"]) document.querySelector("#iv-" + v).hidden = true; document.querySelector("#iv-setup").hidden = false; } 1`);
+      await new Promise((r) => setTimeout(r, 300));
+      layout.push(`interview (setup) → ${await reach(["#iv-start", "#iv-debrief-open"])}`);
+      await shot("17-small-interview-setup");
+      console.log("SMOKE small window:\n  " + layout.join("\n  "));
+      win.setSize(bigW, bigH);
+      await win.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [] });
+      win.webContents.debugger.detach();
+      await new Promise((r) => setTimeout(r, 400));
+
       // Saving: everything above is on disk; reopen the window and it all comes back.
       await new Promise((r) => setTimeout(r, 1200)); // let the last save land
       const disk = await readStore(dataFile());
