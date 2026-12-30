@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { panel, surprise } from "../engine/room.js";
-import { bridgeMap, bridgeLesson, bridgeCheck } from "../engine/bridge.js";
+import { bridgeMap, bridgeLesson, bridgeCheck, checkActivity } from "../engine/bridge.js";
 import { getFeedback } from "../engine/coach.js";
+import { sayable, speak, hasVoices } from "../engine/voice/speak.js";
 import { normalize } from "../engine/store.js";
 import { SAMPLE_RESUME as resume, SAMPLE_JD as jd } from "../engine/sample.js";
 
@@ -79,4 +80,45 @@ test("saved data keeps attempts, the panel, bridge progress and the interview ti
   assert.deepEqual(s.jobs[0].bridge, { lit: [0] });
   assert.deepEqual(s.jobs[0].interviews[0].tries, [[{ average: 3 }]]);
   assert.equal(normalize({ when: "<b>" }).when, "");
+});
+
+test("feedback quotes only words the person really said", async () => {
+  const fb = { scores: { relevance: 3, structure: 3, specificity: 3, role_fit: 3, credibility: 3, standout: 3 }, verdict: "v", strengths: ["s"], gaps: ["g"], improved_answer: "I did it.", used_evidence: [], fix: "Say your part.", fix_why: "They can't tell.",
+    drill: { focus: "structure", exercise: "e" } };
+  const args = { resume, jd, question: "q", answer: "We fixed the login page. It works now.", followUp: "Who did?", followAnswer: "I wrote the check myself." };
+  const good = await getFeedback({ ...args, provider: fakeAi({ ...fb, weak_quote: "“We fixed the login page.”", strong_quote: "I wrote the check myself" }) });
+  assert.equal(good.weak_quote, "We fixed the login page.");
+  assert.equal(good.strong_quote, "I wrote the check myself"); // a follow-up answer counts too
+  const bad = await getFeedback({ ...args, provider: fakeAi({ ...fb, weak_quote: "We sort of tried some things", strong_quote: "" }) });
+  assert.equal(bad.weak_quote, "");
+  const old = await getFeedback({ ...args, provider: fakeAi(fb) }); // an AI that leaves them out
+  assert.equal(old.weak_quote + old.strong_quote, "");
+});
+
+test("lesson activities need one clear right answer, or the quick question is used", () => {
+  const card = (text, right = false) => ({ text, detail: "d", right });
+  const sort = (drawers) => ({ kind: "sort", goal: "Find late ones", took: "t", drawers });
+  const plain = (name) => ({ name, cards: [card("a"), card("b")] });
+  assert.ok(checkActivity(sort([plain("A"), { name: "B", cards: [card("a", true), card("b")] }, plain("C")])));
+  assert.equal(checkActivity(sort([{ name: "A", cards: [card("a", true), card("b")] }, { name: "B", cards: [card("a", true), card("b")] }, plain("C")])), null); // two right drawers
+  assert.equal(checkActivity(sort([plain("A"), { name: "B", cards: [card("a", true), card("b", true)] }, plain("C")])), null); // nothing to leave behind
+  assert.equal(checkActivity({ kind: "cut", goal: "", took: "", parts: [{ text: "a", keep: true }, { text: "b", keep: true }, { text: "c", keep: true }] }), null);
+  assert.equal(checkActivity({ kind: "match", goal: "", took: "", pairs: [{ left: "a", right: "x" }, { left: "A", right: "y" }, { left: "c", right: "z" }] }), null);
+  assert.equal(checkActivity(undefined), null);
+});
+
+test("voices: only words are read out, and nothing downloads unless asked", async () => {
+  assert.equal(sayable("(Mock) “Tell me” about *it*…"), "Tell me about it,");
+  assert.equal(sayable("x".repeat(5000)).length, 600);
+  assert.equal(hasVoices("/nowhere"), false);
+  await assert.rejects(speak("Hello", "maya", { cacheDir: "/nowhere" }), { code: "no_voices" });
+});
+
+test("practice mode writes questions for every interview type and length", async () => {
+  const coach = await import("../engine/coach.js");
+  const resume = "Built a Python service with tests for 300 users at Brightline. ".repeat(4), jd = "Software engineer at Northwind Labs. Requirements: Python, SQL and testing. ".repeat(4);
+  for (const type of ["mixed", "behavioral", "technical", "recruiter", "resume", "negotiation"]) for (const count of [3, 5, 8]) {
+    const out = await coach.generateQuestions({ resume, jd, type, count, level: "entry", provider: "mock" });
+    assert.equal(out.questions.length, count, type);
+  }
 });

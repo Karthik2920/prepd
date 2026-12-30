@@ -18,13 +18,13 @@ function storyName(text) {
 // ---------- one clean session ----------
 function freshSession(over = {}) {
   for (const t of iv.tries.flat()) if (t?.url) URL.revokeObjectURL(t.url); // recordings live only in memory
-  Object.assign(iv, { questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], tries: [], clips: [], panel: null, asks: [], asking: null, kept: [], live: true, tellNext: false,
+  Object.assign(iv, { questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], tries: [], clips: [], panel: null, asks: [], asking: null, kept: [], live: true, finishing: null, view: "question", fixNote: "",
     pending: null, plan: "", retry: false, returnRoom: false, sessionId: newId(), date: Date.now(), finished: false }, over);
 }
 
 function kickerText(q) {
   if (q.surprise) return "One you haven't prepared for";
-  if (iv.retry) return "Same question, once more";
+  if (iv.retry) return "Once more";
   return iv.pending ? `Question ${iv.i + 1}` : `Question ${iv.i + 1} of ${iv.questions.filter((x) => !x.surprise).length}`;
 }
 
@@ -48,34 +48,43 @@ function quickStart() {
   const resume = $("#resume").value.trim(), jd = $("#jd").value.trim();
   if (!resume || !jd) return;
   if (!$("#provider").value) { $("#ai").open = true; return setStatus("#ai-status", "Pick an AI to practise with first.", true); }
-  if (when === "week") return bridge.open();
   const short = when === "now";
-  freshSession({ questions: [{ ...ABOUT_YOU }], plan: when, type: "mixed", tellNext: !short && myStories().length < 3 });
-  const withStory = iv.tellNext;
-  if (withStory) tell.prefetch();
+  freshSession({ questions: [{ ...ABOUT_YOU }], plan: short ? "now" : "tonight", type: "mixed" });
+  voice.ready(ABOUT_YOU.question);
   const session = iv.sessionId;
   // The rest is written while you answer the first one.
+  iv.pendingError = "";
   iv.pending = call("generateQuestions", { resume, jd, type: "mixed", count: short ? 3 : 5, level: iv.level, provider: $("#provider").value })
     .then((out) => {
       if (iv.sessionId !== session) return;
       if (!out.input_ok) throw new Error(out.input_problem);
-      iv.questions.push(...out.questions.slice(0, short ? 2 : withStory ? 3 : 4));
+      iv.questions.push(...out.questions.slice(0, short ? 2 : 3));
       iv.role = out.role_title;
+      voice.ready(iv.questions[1]?.question);
     })
     .catch((err) => { if (iv.sessionId === session) iv.pendingError = err.message; })
     .finally(() => {
       if (iv.sessionId !== session) return;
       iv.pending = null;
       saveSoon();
-      if (!$("#iv-question").hidden && iv.i === 0) { renderProgress(); $("#iv-kicker").textContent = kickerText(iv.questions[0]); }
+      if (!$("#iv-question").hidden && iv.i === 0) $("#iv-kicker").textContent = kickerText(iv.questions[0]);
     });
-  iv.pendingError = "";
-  go("interview", () => {
-    for (const v of ["setup", "summary", "debrief", "room", "story"]) $(`#iv-${v}`).hidden = true;
-    $("#iv-question").hidden = false;
-    renderQuestion();
-    focusHeading("#page-interview");
-  });
+  const begin = () => ivShow("question", "forward", renderQuestion);
+  rooms.hurry = short; // minutes to go: no time to sit down and look around
+  if (short || voice.remembered("mic-ok")) go("interview", begin);
+  else micCheck(begin);
+}
+
+// Only before your first practice: can Maya hear you?
+function micCheck(then) {
+  go("interview", () => ivShow("mic", "forward", () => {
+    $("#iv-mic-note").textContent = "";
+    $("#iv-mic-test").hidden = $("#iv-mic-skip").hidden = false;
+    $("#iv-mic-go").hidden = true;
+    $("#iv-mic-go").onclick = then;
+    $("#iv-mic-skip").onclick = then;
+    speakQuestion($("#iv-mic-title").textContent);
+  }));
 }
 
 const surpriseDue = () => iv.plan === "tonight" && !iv.questions.some((q) => q.surprise);
@@ -97,7 +106,7 @@ async function moreQuestions() {
     iv.plan = "";
     const onFix = !$("#iv-feedback-view").hidden;
     if (onFix) $("#iv-right").textContent = "Finish";
-    else $("#iv-left").textContent = "Skip and finish ›";
+    else $("#iv-left").textContent = "Skip and finish";
     setStatus(onFix ? "#iv-fix-status" : "#iv-status", `Couldn't write more questions: ${why} You can still finish and see your card.`, true);
     return false;
   }
@@ -132,6 +141,7 @@ function recordTry(fb) {
   const d = combinedDelivery(iv.delivery[iv.i]);
   (iv.tries[iv.i] ||= []).push({
     average: fb.average, answer: iv.answers[iv.i],
+    weak: fb.weak_quote || "", strong: fb.strong_quote || "",
     spoken: Boolean(d), seconds: d ? Math.round(d.speakingSeconds) : 0, fillers: d ? d.fillerCount : 0,
     url: wavUrl(iv.clips[iv.i] || []),
   });
@@ -156,53 +166,65 @@ function changes(first, last) {
   return out;
 }
 
+// A sheet of paper with your own words on it. The words the fix is about are underlined.
+function sheet(tag, words, weak = "") {
+  const d = el("div", "sheet"), p = el("p"), n = words.split(/\s+/).length;
+  d.dataset.size = n > 32 ? "small" : n > 14 ? "mid" : "big";
+  if (weak) p.append(el("span", "weak-words", words)); else p.textContent = words;
+  d.append(el("p", "tag", tag), p);
+  return d;
+}
+const inShort = (text) => shorten(text.replace(/\s+/g, " ").trim(), 170);
+
 function renderFix(fb) {
-  const tries = iv.tries[iv.i] || [];
-  const first = tries[0], last = tries.at(-1);
-  const again = tries.length > 1;
+  const tries = iv.tries[iv.i] || [], first = tries[0], last = tries.at(-1), again = tries.length > 1;
   const up = again ? Math.round((last.average - first.average) * 10) / 10 : 0;
-  const box = $("#iv-fix");
+  const move = fb.fix || fb.gaps[0] || "Say it once more, a little shorter.";
+  iv.fixNote = move;
   const parts = [];
   if (again) {
-    parts.push(el("p", `fix-tag${up > 0 ? " up" : ""}`, up > 0 ? "Better" : up === 0 ? "About the same" : "The first one was stronger"));
-    parts.push(el("p", "fix-move", `${first.average.toFixed(1)} → ${last.average.toFixed(1)}`));
+    const two = el("div", "sheets-two");
+    two.append(sheet("Before", first.weak || inShort(first.answer)), sheet("Now", fb.strong_quote || inShort(last.answer)));
     const moved = changes(first, last);
-    if (moved.length) parts.push(el("p", "fix-more", moved.join(" · ")));
-    parts.push(el("p", "fix-more", `Next fix: ${fb.fix || fb.gaps[0] || ""}`));
+    parts.push(el("h1", "fix-text", up > 0 ? "Hear the difference?" : up === 0 ? "About the same. Try one more thing." : "The first one was stronger."), two,
+      el("p", `fix-tag${up > 0 ? " up" : ""}`, [`${first.average.toFixed(1)} → ${last.average.toFixed(1)}`, ...moved].join(" · ")), el("p", "fix-more", up > 0 ? `If you want one more: ${move}` : move));
   } else {
-    parts.push(el("p", "fix-tag", "Fix one thing"), el("p", "fix-text", fb.fix || fb.gaps[0] || "Try it once more, a little shorter."));
-    if (fb.strengths[0]) parts.push(el("p", "fix-more", `Keep: ${fb.strengths[0]}`));
+    parts.push(sheet("You said", fb.weak_quote || inShort(iv.answers[iv.i]), fb.weak_quote), el("h1", "fix-text", move));
     const d = combinedDelivery(iv.delivery[iv.i]);
-    if (d?.fillerCount >= 4) parts.push(el("p", "fix-more", `You used ${d.fillerCount} filler words.`));
+    const why = [fb.fix_why, d?.fillerCount >= 4 ? `You also used ${d.fillerCount} filler words.` : ""].filter(Boolean).join(" ");
+    if (why) parts.push(el("p", "fix-more", why));
   }
-  const row = el("div", "ctas");
-  row.append(button(again ? "Once more" : "Try it again", retryQuestion));
-  if (first?.url) row.append(button(again ? "Hear your first try" : "Hear yourself", () => playTry(first), "btn ghost"));
-  if (again && last.url) row.append(button("Hear this one", () => playTry(last), "btn ghost"));
+  for (const h of parts) if (h.tagName === "H1") h.tabIndex = -1;
+  const row = el("div", "row");
+  row.append(button(again ? "Try once more" : "Say it better", retryQuestion, again && up > 0 ? "quiet" : "next"));
+  if (first?.url) row.append(button(again ? "Hear your first try" : "Hear yourself", () => playTry(first), "quiet"));
+  if (again && last.url) row.append(button("Hear this one", () => playTry(last), "quiet"));
   const status = el("p", "status");
   status.id = "iv-fix-status";
   status.setAttribute("role", "status");
   const wait = el("div", "thinking");
   wait.id = "iv-fix-thinking";
   wait.hidden = true;
-  const orb = el("div", "orb");
-  orb.setAttribute("aria-hidden", "true");
-  wait.append(orb, el("p", "thinking-title"), el("p", "thinking-step"));
-  const keep = goodStory(fb) ? keepRow() : null;
-  box.replaceChildren(...parts, row, ...(keep ? [keep] : []), status, wait);
+  wait.append(el("p", "thinking-title"), el("p", "thinking-step"));
+  $("#iv-right").className = again && up > 0 ? "next" : "quiet"; // one big button at a time
+  $("#iv-fix").replaceChildren(...parts, row, ...(goodStory(fb) ? [keepRow()] : []), status, wait);
 }
 
-function retryQuestion() {
+async function retryQuestion() {
+  if (!(await settled())) return;
   player?.pause();
   iv.delivery[iv.i] = []; // a fresh attempt is measured fresh
   iv.retry = true;
-  transition(() => { $("#iv-feedback-view").hidden = true; $("#iv-answer-view").hidden = false; renderQuestion(); });
+  $("#iv-feedback-view").hidden = true;
+  $("#iv-answer-view").hidden = false;
+  renderQuestion();
+  $("#main").scrollTop = 0;
 }
 
 // Scores, notes and the stronger answer stay one click away.
 function setBrief(on) {
   $("#iv-feedback-view").classList.toggle("brief", on);
-  $("#iv-left").textContent = on ? "Scores and a stronger answer ›" : "‹ Just the fix";
+  $("#iv-left").textContent = on ? "Scores and a stronger answer" : "Just the fix";
   $("#iv-left").dataset.action = "details";
   $("#iv-left").disabled = false;
 }
@@ -220,28 +242,65 @@ function takeaways(sum) {
   };
 }
 
+// The question that improved most between tries.
+const bestMove = () => iv.tries.map((x) => x || []).filter((x) => x.length > 1).map((x) => ({ first: x[0], last: x.at(-1), up: x.at(-1).average - x[0].average })).filter((x) => x.up > 0).sort((a, b) => b.up - a.up)[0] || null;
+
 function renderTake(sum) {
   const box = $("#iv-take");
-  $("#iv-sum-grid").classList.toggle("brief", sum.done.length > 0);
+  $("#iv-sum-grid").classList.add("brief");
   $("#iv-more").textContent = "See all scores";
-  $("#iv-more").hidden = $("#iv-room-open").hidden = !sum.done.length;
-  if (!sum.done.length) return box.replaceChildren(el("p", "", "Answer one question to get your card."));
+  box.hidden = $("#iv-more").hidden = $("#iv-room-open").hidden = $("#iv-save-card").hidden = !sum.done.length;
+  $("#iv-room-open").textContent = iv.panel ? "Hear them again" : "Hear what they’d say";
+  if (!sum.done.length) return;
   const t = takeaways(sum);
   const block = (name, node) => { const d = el("div", "take-row"); d.append(el("p", "eyebrow", name), node); return d; };
+  // Your own best words: the strongest thing you said, from the answer that scored highest.
+  const top = [...sum.done].sort((a, b) => b.fb.average - a.fb.average)[0];
+  const words = top.fb.strong_quote || t.opening || firstSentence(iv.answers[top.n]);
   const rows = [];
-  if (t.opening) rows.push(block("Open with", el("p", "take-big", `“${t.opening}”`)));
-  rows.push(block("Your stories", storyBlock()));
-  if (t.remember) rows.push(block("Remember", el("p", "take-big", t.remember)));
-  rows.push(block("Ask them", asksBlock()));
-  // Proof: the question that improved most between tries.
-  const moved = iv.tries.map((x, n) => ({ n, x: x || [] })).filter(({ x }) => x.length > 1).map(({ n, x }) => ({ n, first: x[0], last: x.at(-1), up: x.at(-1).average - x[0].average })).sort((a, b) => b.up - a.up)[0];
-  if (moved && moved.up > 0) {
+  if (words) rows.push(block("Say this", el("p", "words", shorten(words, 150))));
+  if (t.remember) rows.push(block("Remember", el("p", "", t.remember)));
+  rows.push(block("Your stories", storyBlock()), block("Ask them", asksBlock()));
+  const moved = bestMove();
+  if (moved?.first.url && moved.last.url) {
     const d = el("div", "take-proof");
-    d.append(el("p", "", `You got better: ${moved.first.average.toFixed(1)} → ${moved.last.average.toFixed(1)}`));
-    if (moved.first.url && moved.last.url) d.append(button("First try", () => playTry(moved.first), "btn ghost sm"), button("Latest", () => playTry(moved.last), "btn ghost sm"));
+    d.append(button("Hear your first try", () => playTry(moved.first), "link small-link"), button("Hear your best one", () => playTry(moved.last), "link small-link"));
     rows.push(d);
   }
   box.replaceChildren(...rows);
+}
+
+// The card as a picture, so it can go on your phone.
+async function saveCard() {
+  const c = document.createElement("canvas");
+  c.width = 1000;
+  const g = c.getContext("2d");
+  const lines = [];
+  const put = (text, font, height, gap = 0) => {
+    g.font = font;
+    let l = "";
+    for (const w of text.split(/\s+/)) { if (l && g.measureText(`${l} ${w}`).width > 840) { lines.push([l, font, height, 0]); l = w; } else l = l ? `${l} ${w}` : w; }
+    if (l) lines.push([l, font, height, gap]);
+  };
+  for (const row of $$("#iv-take .take-row")) {
+    put(row.querySelector(".eyebrow").textContent, '700 30px "Avenir Next", sans-serif', 46);
+    const words = row.querySelector(".words"), list = [...row.querySelectorAll("li, .story-card b")];
+    if (words) put(words.textContent, '500 68px "Helvetica Neue", Helvetica, sans-serif', 76, 40);
+    else if (list.length) list.forEach((x, i) => put(`${x.tagName === "LI" ? `${i + 1}. ` : ""}${x.textContent}`, '400 36px "Avenir Next", sans-serif', 50, i === list.length - 1 ? 36 : 8));
+    else if (row.querySelector("p:not(.eyebrow):not(.dim)")) put(row.querySelector("p:not(.eyebrow)").textContent, '400 38px "Avenir Next", sans-serif', 52, 36);
+    else lines.pop(); // nothing under this heading yet
+  }
+  c.height = Math.round(150 + lines.reduce((n, [, , h, gap]) => n + h + gap, 0));
+  g.fillStyle = "#fbeedd"; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = "#e84a1f"; g.fillRect(0, 0, c.width, 26);
+  g.fillStyle = "#4b1424";
+  let y = 80;
+  for (const [text, font, h, gap] of lines) { g.font = font; g.fillText(text, 80, y + h * 0.78); y += h + gap; }
+  const bin = atob(c.toDataURL("image/png").split(",")[1]);
+  try {
+    const out = await call("saveCard", { bytes: Uint8Array.from(bin, (x) => x.charCodeAt(0)) });
+    setStatus("#iv-copy-status", out.saved ? `Saved: ${out.file}` : "");
+  } catch (err) { setStatus("#iv-copy-status", err.message, true); }
 }
 
 // ---------- chat: three quick ways in ----------
@@ -266,34 +325,39 @@ function renderLead(f) {
       testing: "Whether you're honest about a gap and can show how you'd close it.", jd_link: weak.requirement, evidence: weak.evidence, keywords: [],
       outline: [{ label: "Honest", cue: "what you have and haven't done" }, { label: "Closest", cue: "the nearest real thing you've done" }, { label: "Next", cue: "how you'd learn the rest" }] }] });
     saveSoon();
-    go("interview", () => { for (const v of ["setup", "summary", "debrief", "room", "story"]) $(`#iv-${v}`).hidden = true; $("#iv-question").hidden = false; renderQuestion(); focusHeading("#page-interview"); });
+    go("interview", () => ivShow("question", "forward", renderQuestion));
   };
 }
 
 // ---------- The Room ----------
 const VOTE = { yes: "Yes", unsure: "Unsure", no: "No" };
-const room = { run: 0, wake: null, muted: false, stop() { this.run++; this.wake?.(); if ("speechSynthesis" in window) speechSynthesis.cancel(); player?.pause(); } };
+const panel = { run: 0, wake: null, stop() { this.run++; voice.stop(); this.wake?.(); player?.pause(); } };
 
 const exchanges = () => iv.questions.map((q, n) => ({ n: n + 1, question: q.question, answer: iv.feedback[n] ? [iv.answers[n], iv.followUps[n]?.answer].filter(Boolean).join("\n") : "" })).filter((x) => x.answer);
 
 // `retried` is the number of a question that was just answered again.
 function openRoom(retried = 0) {
   iv.returnRoom = false;
+  iv.finished = true;
+  saveSoon();
   const cached = !retried && iv.panel;
   ivShow("room", "forward", () => {
-    $("#room-title").replaceChildren(document.createTextNode("You've left the room."), el("br"), el("span", "soft", "They're still talking."));
-    for (const id of ["#room-seats", "#room-talk"]) $(id).replaceChildren();
-    $("#room-end").hidden = true;
-    $("#room-next").hidden = true;
+    $("#room-title").textContent = "You’ve left. They’re talking about you.";
+    $("#room-seats").className = "";
+    $("#room-seats").replaceChildren(...["ana", "maya", "dev"].map((w) => { const d = el("div", "seat"); d.append(people.figure(w)); return d; }));
+    $("#room-talk").replaceChildren();
+    $("#room-line").textContent = $("#room-who").textContent = "";
+    $("#room-quote").hidden = $("#room-end").hidden = $("#room-next").hidden = $("#room-step").hidden = $("#room-all").hidden = true;
+    $("#room-now").hidden = false;
     setStatus("#room-status", "");
-    if (cached) setTimeout(() => { if (state.page === "interview" && !$("#iv-room").hidden && iv.panel === cached) playRoom(cached); }, 700); // unless you've left meanwhile
+    if (cached) setTimeout(() => { if (state.page === "interview" && !$("#iv-room").hidden && iv.panel === cached) playRoom(cached); }, 500); // unless you've left meanwhile
     else fetchRoom(retried);
   });
 }
 
 async function fetchRoom(retried) {
   const session = iv.sessionId;
-  const stop = think("They're closing the door", "", "#room-thinking", ["Going over your answers", "Comparing notes", "Disagreeing a little"]);
+  const stop = think("They’re closing the door", "", "#room-thinking", ["Going over your answers", "Comparing notes", "Disagreeing a little"]);
   try {
     const out = await call("panel", { jd: $("#jd").value, exchanges: exchanges(), retried, provider: $("#provider").value });
     if (iv.sessionId !== session) return;
@@ -306,6 +370,7 @@ async function fetchRoom(retried) {
     setStatus("#room-status", err.message, true);
     const next = $("#room-next");
     next.hidden = false;
+    next.className = "next";
     next.textContent = "Try again";
     next.onclick = () => { next.hidden = true; setStatus("#room-status", ""); fetchRoom(retried); };
   } finally {
@@ -313,122 +378,126 @@ async function fetchRoom(retried) {
   }
 }
 
-// Say one line in that panelist's voice; resolve when it's finished (or skipped, or muted and read).
-function sayLine(line) {
+// One line, in that person's own voice. Without voices, it stays up long enough to read.
+function sayLine(line, who, seat) {
   return new Promise((done) => {
-    let timer = 0;
-    const end = () => { clearTimeout(timer); room.wake = null; done(); };
-    room.wake = end;
-    const read = 1100 + line.text.length * 55;
-    const en = "speechSynthesis" in window ? speechSynthesis.getVoices().filter((v) => v.lang?.startsWith("en")) : [];
-    if (room.muted || !en.length) { timer = setTimeout(end, read); return; }
-    const picks = [...["Samantha", "Daniel", "Karen", "Moira"].map((n) => en.find((v) => v.name.startsWith(n))).filter(Boolean), ...en];
-    const u = new SpeechSynthesisUtterance(line.text);
-    u.voice = picks[line.speaker % picks.length];
-    u.pitch = [1.1, 0.95, 0.8][line.speaker];
-    u.onend = () => { clearTimeout(timer); timer = setTimeout(end, 300); };
-    u.onerror = () => { clearTimeout(timer); timer = setTimeout(end, read); };
-    timer = setTimeout(end, read * 2.5); // never hang if a voice gets stuck
-    speechSynthesis.speak(u);
+    let timer = 0, over = false;
+    const end = () => { if (over) return; over = true; clearTimeout(timer); seat.classList.remove("speaking"); panel.wake = null; done(); };
+    panel.wake = end;
+    voice.say(line.text, who, () => seat.classList.add("speaking")).then((heard) => { if (!over) timer = setTimeout(end, heard ? 450 : 1300 + line.text.length * 58); });
   });
 }
 
 async function playRoom(p) {
-  const run = ++room.run;
+  const run = ++panel.run, cast = people.cast(p.panelists.map((x) => x.role));
   let skip = false;
-  const seats = p.panelists.map((x) => { const s = el("div", "panel seat"); s.append(el("b", "", x.role), el("span", "", x.cares), el("p", "vote", "Deciding")); return s; });
+  const seats = p.panelists.map((x, i) => { const s = el("div", "seat"); s.append(people.figure(cast[i]), el("p", "vote", "")); s.title = x.cares; return s; });
   $("#room-seats").replaceChildren(...seats);
+  $("#room-seats").className = "live";
   $("#room-talk").replaceChildren();
-  $("#room-end").hidden = true;
-  const next = $("#room-next");
-  next.hidden = false;
+  $("#room-end").hidden = $("#room-all").hidden = true;
+  $("#room-now").hidden = false;
+  const named = (i) => `${people.PEOPLE[cast[i]].name}, ${p.panelists[i].role.toLowerCase()}`;
+  const next = $("#room-next"), step = $("#room-step");
+  next.hidden = step.hidden = false;
+  next.className = "quiet";
+  step.className = "next";
+  step.textContent = "Next";
+  step.onclick = () => { voice.stop(); panel.wake?.(); };
   next.textContent = "Skip to the vote";
-  next.onclick = () => { skip = true; if ("speechSynthesis" in window) speechSynthesis.cancel(); room.wake?.(); };
-  $("#room-seats").classList.add("live");
-  for (const line of p.lines) {
-    if (run !== room.run) return;
+  next.onclick = () => { skip = true; voice.stop(); panel.wake?.(); };
+  for (const [n, line] of p.lines.entries()) {
+    if (run !== panel.run) return;
     const li = el("li");
-    li.append(el("b", "", p.panelists[line.speaker].role), el("p", "", line.text));
+    li.append(el("b", "", named(line.speaker)), el("p", "", line.text));
     if (line.quote) li.append(el("q", "", line.quote));
     $("#room-talk").append(li);
-    seats.forEach((s, i) => s.classList.toggle("on", i === line.speaker));
     if (skip) continue;
-    li.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" });
-    await sayLine(line);
+    seats.forEach((s, i) => s.classList.toggle("on", i === line.speaker));
+    $("#room-who").textContent = named(line.speaker);
+    $("#room-line").textContent = line.text;
+    $("#room-quote").textContent = line.quote || "";
+    $("#room-quote").hidden = !line.quote;
+    const after = p.lines[n + 1];
+    if (after) voice.ready(after.text, cast[after.speaker]);
+    await sayLine(line, cast[line.speaker], seats[line.speaker]);
   }
-  if (run !== room.run) return;
-  $("#room-seats").classList.remove("live");
+  if (run !== panel.run) return;
+  $("#room-seats").className = "";
   p.panelists.forEach((x, i) => {
     seats[i].classList.remove("on");
     const v = seats[i].querySelector(".vote");
     v.className = `vote ${x.vote}`;
+    v.style.animationDelay = `${i * 0.28}s`; // one stamp after another
+    setTimeout(() => { if (run === panel.run) sound.play("stamp"); }, i * 280 + 60);
     v.textContent = p.before && p.before[i] !== x.vote ? `${VOTE[p.before[i]]} → ${VOTE[x.vote]}` : VOTE[x.vote];
   });
   const yes = p.panelists.filter((x) => x.vote === "yes").length;
-  window.motion?.settle($("#room-title"));
-  $("#room-title").replaceChildren(document.createTextNode(yes === 3 ? "Three yeses." : `${yes} of 3 said yes.`), el("br"), el("span", "soft", yes === 3 ? "You showed them what you did." : "One answer decided it."));
+  $("#room-title").textContent = yes === 3 ? "Three yeses." : `${yes} of 3 said yes. One answer decided it.`;
   const at = p.deciding_question - 1;
-  const box = $("#room-end");
-  box.replaceChildren(el("p", "eyebrow", yes === 3 ? "Your strongest answer" : "The answer that decided it"), el("p", "take-big", iv.questions[at]?.question || ""), ...(p.fix && yes < 3 ? [el("p", "fix-more", p.fix)] : []));
-  box.hidden = false;
-  $("#main").scrollTo({ top: 0 });
-  window.motion?.flare();
-  next.textContent = yes === 3 ? "Done" : "Go back in and fix it";
+  $("#room-end").replaceChildren(el("p", "eyebrow", yes === 3 ? "Your strongest answer" : "The answer that decided it"), el("p", "take-big", iv.questions[at]?.question || ""), ...(p.fix && yes < 3 ? [el("p", "fix-more", p.fix)] : []));
+  $("#room-end").hidden = $("#room-all").hidden = false;
+  $("#room-now").hidden = step.hidden = true;
+  next.className = "next";
+  next.textContent = yes === 3 ? "Get your card" : "Go back in and fix it";
+  $("#room-back").hidden = yes === 3;
   next.onclick = yes === 3 ? () => ivShow("summary", "back", renderSummary) : () => {
     iv.i = at;
     iv.retry = true;
     iv.returnRoom = true;
+    iv.fixNote = p.fix;
     iv.delivery[at] = [];
     ivShow("question", "back", renderQuestion);
   };
 }
 
 // ---------- Bridge ----------
-const KNOW = [["never", "Never heard of it"], ["idea", "Know the idea"], ["used", "Have used it"]];
+// Learn the job. A lamp for each thing they'll ask about: dark means learn it, a glow means your resume
+// already proves it, and it only shines once you've said it out loud.
+const SVGNS = "http://www.w3.org/2000/svg";
+function lampPicture() {
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", "0 0 260 420");
+  svg.setAttribute("preserveAspectRatio", "xMidYMax meet");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [cls, d] of [["cone", "M64 214L-10 420H270L196 214Z"], ["cord", "M127-900h6V150h-6Z"], ["shade", "M106 146h48l44 68H62Z"], ["bulb", "M62 214a68 11 0 1 0 136 0a68 11 0 1 0 -136 0Z"]]) {
+    const n = document.createElementNS(SVGNS, "path");
+    n.setAttribute("class", cls);
+    n.setAttribute("d", d);
+    svg.append(n);
+  }
+  return svg;
+}
+
 const bridge = {
-  data: null, busy: false,
+  data: null, busy: false, at: -1, now: null, preparing: new Map(),
   key: () => fitKey(),
-  load(saved) { this.data = saved || null; $("#bridge-view").replaceChildren(); },
-  open() {
+  load(saved) { this.data = saved || null; this.at = -1; this.preparing.clear(); $("#bridge-view").replaceChildren(); $("#learn-say").hidden = true; },
+  open(i) {
     go("bridge", () => {
-      if (this.data?.map && this.data.key === this.key()) this.map();
-      else this.fetchMap();
+      if (this.data?.map && this.data.key === this.key()) { if (i >= 0) this.begin(i); else this.map(); } else this.fetchMap();
     });
   },
-  // Head, body and foot, like every other page.
-  view(kicker, title, soft, body, foot = []) {
-    const head = el("div", "page-head");
-    const h = el("h1", "", title);
-    h.tabIndex = -1;
-    if (soft) h.append(el("br"), el("span", "soft", soft));
-    head.append(el("p", "kicker", kicker), h);
-    const main = el("div", "page-body bridge-body");
-    main.append(...body);
-    const bar = el("div", "page-foot");
-    const status = el("p", "status");
-    status.id = "bridge-status";
-    status.setAttribute("role", "status");
-    const right = el("div", "ctas");
-    right.append(...foot);
-    bar.append(status, right);
-    $("#bridge-view").replaceChildren(head, main, bar);
+  put(cls, ...nodes) {
+    $("#learn-say").hidden = true;
+    $("#bridge-view").className = `iv ${cls}`;
+    $("#bridge-view").replaceChildren(...nodes);
+    for (const h of $$("#bridge-view h1")) h.tabIndex = -1;
     $("#main").scrollTop = 0;
     focusHeading("#page-bridge");
-    window.motion?.page("bridge");
   },
-  // Ask the AI, with the overlay on. A result that arrives after you switched job is ignored.
+  // Ask the AI, with the wait on screen. A result that arrives after you switched job is ignored.
   async ask(name, input, title, steps) {
     if (this.busy) return null;
     this.busy = true;
-    const key = this.key();
-    const stop = think(title, "", "#bridge-thinking", steps);
+    const key = this.key(), stop = think(title, "", "#bridge-thinking", steps);
     try {
       const out = await call(name, { ...input, provider: $("#provider").value });
       return key === this.key() ? out : null;
     } finally { stop(); this.busy = false; }
   },
   async fetchMap() {
-    this.view("Bridge", "New to this job?", "Start here.", []);
+    this.put("lesson");
     try {
       const map = await this.ask("bridgeMap", { resume: $("#resume").value, jd: $("#jd").value }, "Reading the job for you", ["Turning it into plain words", "Finding what matters most", "Looking for what you already know"]);
       if (!map) return;
@@ -436,129 +505,224 @@ const bridge = {
       saveSoon();
       this.map();
     } catch (err) {
-      this.view("Bridge", "That didn't work.", "", [el("p", "", err.message)], [button("Try again", () => this.fetchMap())]);
+      const row = el("div", "row");
+      row.append(button("Try again", () => this.fetchMap(), "next"));
+      this.put("lesson", el("h1", "", "The lights won’t come on."), el("p", "tip", err.message), row);
     }
   },
-  lit(i) { return this.data.levels[i] === "used" || this.data.lit.includes(i); },
-  map(note = "") {
-    const { map, levels } = this.data;
-    const done = map.skills.filter((_, i) => this.lit(i)).length;
-    const grid = el("div", "skills");
-    grid.append(...map.skills.map((s, i) => {
-      const card = el("div", `panel skill${this.lit(i) ? " lit" : ""}`);
-      card.append(el("b", "", s.name), el("p", "", s.means));
-      if (s.builds_on && !this.lit(i)) card.append(el("small", "", `You have: ${shorten(s.builds_on, 70)}`));
-      const pick = el("select", "know");
-      pick.setAttribute("aria-label", `How well do you know ${s.name}?`);
-      for (const [v, name] of KNOW) { const o = el("option", "", name); o.value = v; pick.append(o); }
-      pick.value = levels[i];
-      pick.addEventListener("change", () => { levels[i] = pick.value; saveSoon(); this.map(); });
-      const row = el("div", "skill-row");
-      row.append(pick);
-      if (!this.lit(i)) row.append(button("Learn it", () => this.lesson(i), "btn sm"));
-      card.append(row);
-      return card;
-    }));
-    const left = map.skills.map((s, i) => ({ s, i })).filter(({ i }) => !this.lit(i));
-    const blanks = left.filter(({ i }) => levels[i] === "never");
-    const truth = !left.length ? "You can explain all of it. Go and practise." : blanks.length > map.skills.length / 2
-      ? `This is a big jump. Start with ${blanks[0].s.name}, and look at closer roles too.` : `Learn ${left[0].s.name} first.`;
-    const plain = el("div", "panel plain");
-    plain.append(el("p", "eyebrow", "What you'd do"), el("p", "take-big", map.plain), el("p", "truth", truth));
-    this.view("Bridge", `${done} of ${map.skills.length} ready.`, note || "A skill lights up when you can explain it.", [plain, grid],
-      [button("Practise the interview", () => { setWhen("tonight"); quickStart(); }, left.length ? "btn ghost" : "btn"), ...(left.length ? [button(`Learn ${left[0].s.name}`, () => this.lesson(left[0].i))] : [])]);
-  },
-  async lesson(i) {
-    const skill = this.data.map.skills[i];
-    try {
-      const l = this.data.lessons[i] || (await this.ask("bridgeLesson", { resume: $("#resume").value, jd: $("#jd").value, skill: skill.name }, `Preparing ${skill.name}`, ["Finding what you already know", "Keeping it short"]));
-      if (!l) return;
-      this.data.lessons[i] = l;
-      saveSoon();
-      this.teach(i, l);
-    } catch (err) { setStatus("#bridge-status", err.message, true); }
-  },
-  recap(l) {
-    const two = el("div", "two");
-    const a = el("div", "panel"), b = el("div", "panel");
-    a.append(el("p", "eyebrow", "You know this"), el("p", "take-big", l.known));
-    b.append(el("p", "eyebrow", "This is new"), el("p", "take-big", l.idea));
-    if (l.example) b.append(el("pre", "", l.example));
-    two.append(a, b);
-    return two;
-  },
-  teach(i, l) {
-    const next = button("Now say it", () => this.explain(i, l));
-    next.hidden = true;
-    const quiz = el("div", "panel quiz");
-    const why = el("p", "fix-more");
-    why.setAttribute("role", "status");
-    const row = el("div", "ctas");
-    row.append(...l.quiz.options.map((o, n) => {
-      const b = button(o, () => {
-        const right = n === l.quiz.answer;
-        b.classList.add(right ? "right" : "wrong");
-        why.textContent = right ? l.quiz.why : "Not quite. Try another.";
-        if (right) next.hidden = false;
-      }, "btn ghost");
+  has(i) { return this.data.levels[i] === "used"; },
+  lit(i) { return this.data.lit.includes(i); },
+  map() {
+    const { map, lit } = this.data, all = map.skills.length;
+    if (this.at < 0 || this.at >= all) this.at = Math.max(0, map.skills.findIndex((_, i) => !this.lit(i)));
+    document.body.dataset.lit = String(Math.round((lit.length / all) * 5));
+    const lamps = el("div");
+    lamps.id = "lamps";
+    lamps.append(...map.skills.map((s, i) => {
+      const b = el("button", `bulb-btn${this.has(i) ? " has" : ""}${this.lit(i) ? " lit" : ""}`), name = el("span", "name");
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(i === this.at));
+      name.append(el("b", "", s.name), el("small", "", this.lit(i) ? "Ready" : this.has(i) ? "Say it" : "Learn it"));
+      b.append(lampPicture(), name);
+      b.addEventListener("click", () => { this.at = i; this.map(); $$(".bulb-btn")[i].focus({ preventScroll: true }); });
       return b;
     }));
-    quiz.append(el("p", "take-big", l.quiz.question), row, why);
-    this.view(this.data.map.skills[i].name, l.title, "", [this.recap(l), quiz], [button("‹ Back", () => this.map(), "link"), next]);
+    const i = this.at, s = map.skills[i], words = el("div", "lamp-words"), row = el("div", "row");
+    const title = lit.length === all ? "Every light is on." : this.lit(i) ? `${lit.length} of ${all} ready. Pick another.` : this.has(i) ? `${s.name} is yours. Can you say it?` : `${s.name}: ${this.data.levels[i] === "idea" ? "you’re close." : "new to you."}`;
+    words.append(el("h1", "", title), el("p", "", s.means), ...(s.builds_on ? [el("p", "", `${this.has(i) ? "Your proof" : "A head start"}: “${shorten(s.builds_on, 110)}”`)] : []));
+    if (this.lit(i)) row.append(button(nextStop()[0], () => nextStop()[1](), "next"), button("Say it again", () => this.begin(i), "quiet"));
+    else row.append(button(this.has(i) ? "Say it out loud" : "Learn it in two minutes", () => this.begin(i), "next"),
+      button(this.has(i) ? "I’d rather learn it" : "I’ve used this already", () => { this.data.levels[i] = this.has(i) ? "idea" : "used"; saveSoon(); this.map(); }, "quiet"));
+    const proof = button("Your proof", () => openFit(), "quiet");
+    proof.dataset.go = "fit";
+    row.append(proof);
+    if (lit.length && !this.lit(i)) row.append(button(nextStop()[0], () => nextStop()[1](), "quiet"));
+    this.put("lamps-view", lamps, words, row);
+    if (!this.lit(i)) this.prepare(i).catch(() => {}); // written while you read, so there's less to wait for
   },
-  explain(i, l) {
-    let hint = 0, seenAnswer = false, first = "";
-    const cues = el("ul", "cues");
-    cues.append(...l.ideas.map((x) => { const li = el("li"); li.append(el("b", "", x.name), el("span", "", x.hint)); return li; }));
-    const area = el("textarea");
-    area.maxLength = 4000;
-    area.placeholder = "Use the three ideas. A messy first try is fine.";
-    area.setAttribute("aria-label", "Your answer");
-    const helps = el("div", "helps");
-    const steps = [["Start like this", l.starter], ["One good answer", `${l.model_answer} Now say it your way.`]];
-    const more = button("Give me a hint", () => {
-      const p = el("p");
-      p.append(el("b", "", `${steps[hint][0]}: `), document.createTextNode(steps[hint][1]));
-      helps.append(p);
-      seenAnswer = hint === 1;
-      hint++;
-      more.textContent = "Show me an answer";
-      more.hidden = hint === steps.length;
-    }, "link small-link");
-    const recap = this.recap(l);
-    recap.hidden = true;
-    const again = button("Show the lesson again", () => { recap.hidden = !recap.hidden; again.textContent = recap.hidden ? "Show the lesson again" : "Hide the lesson"; }, "link small-link");
-    const say = el("p", "fix-more");
-    say.setAttribute("role", "status");
-    const before = el("p", "dim small");
-    const tools = el("div", "ctas");
-    tools.append(more, again);
-    const box = el("div", "panel explain");
-    box.append(cues, area, tools, helps, say, before);
-    const check = button("Check my answer", async () => {
-      const answer = area.value.trim();
-      if (!answer) { say.textContent = "Write anything, even if it's wrong. You'll fix it from there."; return; }
-      check.disabled = true;
-      try {
-        const out = await this.ask("bridgeCheck", { question: l.ask, ideas: l.ideas, answer }, "Reading your answer", ["Looking for the three ideas"]);
-        if (!out) return;
-        [...cues.children].forEach((li, n) => { li.className = out.covered[n] ? "got" : "miss"; li.lastChild.textContent = out.covered[n] ? "You said it" : l.ideas[n].nudge; });
-        say.textContent = out.wrong || (out.passed ? out.say : "Keep what you wrote, and add the yellow parts.");
-        if (!out.passed) { first ||= answer; return; }
-        if (first) before.textContent = `Your first try: “${first}”`;
-        check.hidden = more.hidden = true;
-        const right = check.parentElement;
-        if (seenAnswer) { // copying isn't remembering: one more go without the answer on screen
-          say.textContent = "Good. Now once more without the answer showing, and it lights up.";
-          right.append(button("Try without it", () => this.explain(i, l)));
-        } else {
-          if (!this.data.lit.includes(i)) this.data.lit.push(i);
-          saveSoon();
-          right.append(button("Light it up", () => { this.map(`You can explain ${this.data.map.skills[i].name}.`); window.motion?.flare(); }));
-        }
-      } catch (err) { setStatus("#bridge-status", err.message, true); } finally { check.disabled = false; }
+  prepare(i) {
+    if (this.data.lessons[i]) return Promise.resolve(this.data.lessons[i]);
+    if (!this.preparing.has(i)) {
+      const key = this.key(), data = this.data;
+      const job = call("bridgeLesson", { resume: $("#resume").value, jd: $("#jd").value, skill: data.map.skills[i].name, provider: $("#provider").value })
+        .then((l) => { if (key === this.key() && data === this.data) { data.lessons[i] = l; saveSoon(); } return l; })
+        .finally(() => this.preparing.delete(i));
+      this.preparing.set(i, job);
+    }
+    return this.preparing.get(i);
+  },
+  async begin(i) {
+    this.at = i;
+    const data = this.data;
+    const stop = data.lessons[i] ? () => {} : think(`Getting ${data.map.skills[i].name} ready`, "", "#bridge-thinking", ["Finding what you already know", "Keeping it short"]);
+    try {
+      const l = await this.prepare(i);
+      if (data !== this.data || this.at !== i || state.page !== "bridge") return;
+      if (this.has(i)) this.explain(i, l); else this.teach(i, l);
+    } catch (err) {
+      if (state.page !== "bridge") return;
+      const row = el("div", "row");
+      row.append(button("Try again", () => this.begin(i), "next"), button("Back to the lamps", () => this.map(), "quiet"));
+      this.put("lesson", el("h1", "", "That lesson didn’t load."), el("p", "tip", err.message), row);
+    } finally { stop(); }
+  },
+  // The idea, something to do with your hands, then say it.
+  teach(i, l) {
+    const tip = el("p", "tip", ""), title = el("h1", "", l.title), row = el("div", "row");
+    tip.setAttribute("role", "status");
+    const next = button("Now say it", () => this.explain(i, l), "next");
+    next.hidden = true;
+    const done = (heading, text) => { if (heading) title.textContent = heading; tip.textContent = text; next.hidden = false; };
+    const act = (l.activity && this[`do_${l.activity.kind}`]) ? this[`do_${l.activity.kind}`](l.activity, tip, done, title) : this.do_pick(l.quiz, tip, done);
+    row.append(next, button("Back to the lamps", () => this.map(), "quiet"));
+    const idea = el("p", "tip", `${l.known} ${l.idea}`.trim());
+    this.put("lesson", title, idea, act, tip, ...(l.example && l.activity?.kind !== "sort" && l.example.length < 160 ? [el("pre", "", l.example)] : []), row);
+  },
+  // Three drawers: open the right one, pull the right cards.
+  do_sort(a, tip, done, title) {
+    const cab = el("div", "cab"), drawers = el("div", "drawers"), sheets = el("div", "sheets"), right = a.drawers.find((d) => d.cards.some((c) => c.right)), want = right.cards.filter((c) => c.right).length;
+    tip.textContent = `${a.goal.replace(/[.]$/, "")}. Which drawer? Open one.`;
+    drawers.append(...a.drawers.map((d) => {
+      const b = button(d.name, () => {
+        sound.play("drawer");
+        [...drawers.children].forEach((x) => x.classList.toggle("pulled", x === b));
+        tip.textContent = d === right ? `Right drawer. Now pull out ${want === 1 ? "the one" : `the ${want}`} you need.` : "Not in here. Try another drawer.";
+        sheets.replaceChildren(...d.cards.map((c, n) => {
+          const card = button("", () => {
+            if (!c.right) { card.classList.remove("no"); void card.offsetWidth; card.classList.add("no"); sound.play("wrong"); tip.textContent = `${c.text}: ${c.detail.toLowerCase()}. Leave that one in.`; return; }
+            card.classList.add("got");
+            sound.play("paper");
+            const got = sheets.querySelectorAll(".got").length;
+            if (got < want) { tip.textContent = "Yes. Keep going."; return; }
+            for (const x of sheets.children) { x.disabled = true; if (!x.classList.contains("got")) x.classList.add("dim"); }
+            done("That’s it.", a.took);
+          }, "card-sheet");
+          card.style.setProperty("--i", String(n));
+          card.append(el("span", "", c.text), el("em", "", c.detail));
+          card.disabled = d !== right;
+          return card;
+        }));
+      }, "");
+      return b;
+    }));
+    cab.append(drawers, sheets);
+    return cab;
+  },
+  // A wordy message: click away what nobody needs.
+  do_cut(a, tip, done) {
+    const p = el("div", "trim"), extra = a.parts.filter((x) => !x.keep).length;
+    tip.textContent = "Click the parts that add nothing.";
+    for (const x of a.parts) {
+      const b = button(x.text, () => {
+        if (x.keep) { b.classList.add("keep"); tip.textContent = "Keep that. It’s the point."; return; }
+        b.classList.add("gone");
+        sound.play("snip");
+        const left = extra - p.querySelectorAll(".gone").length;
+        if (left) { tip.textContent = `Good. ${left} more to cut.`; return; }
+        const count = (t) => t.split(/\s+/).length, all = a.parts.reduce((n, y) => n + count(y.text), 0), kept = a.parts.filter((y) => y.keep);
+        for (const y of p.children) y.disabled = true;
+        done(`${all} words became ${kept.reduce((n, y) => n + count(y.text), 0)}.`, a.took);
+      }, "");
+      p.append(b, document.createTextNode(" "));
+    }
+    return p;
+  },
+  // Join each thing to what it does.
+  do_match(a, tip, done) {
+    const box = el("div", "pairs"), order = [1, 2, 0];
+    let pick = null, left = a.pairs.length;
+    tip.textContent = "Click one on the left, then what it does.";
+    const lefts = a.pairs.map((x, n) => { const b = button(x.left, () => { lefts.forEach((y) => y.classList.toggle("sel", y === b)); pick = n; }, ""); return b; });
+    const rights = order.map((n) => {
+      const b = button(a.pairs[n].right, () => {
+        if (pick === null) { tip.textContent = "Click one on the left first."; return; }
+        if (pick !== n) { b.classList.remove("no"); void b.offsetWidth; b.classList.add("no"); sound.play("wrong"); tip.textContent = "Not that one. Try again."; return; }
+        sound.play("right");
+        for (const y of [b, lefts[n]]) { y.classList.remove("sel"); y.classList.add("ok"); y.disabled = true; }
+        b.textContent = `${a.pairs[n].left}: ${a.pairs[n].right}`;
+        pick = null;
+        if (--left) tip.textContent = "Yes."; else done("", a.took);
+      }, "");
+      return b;
     });
-    this.view(this.data.map.skills[i].name, l.ask, "", [box, recap], [button("‹ Back", () => this.teach(i, l), "link"), check]);
+    lefts.forEach((b, n) => box.append(b, rights[n]));
+    return box;
+  },
+  do_pick(quiz, tip, done) {
+    const box = el("div", "pick");
+    tip.textContent = quiz.question;
+    box.append(...quiz.options.map((o, n) => {
+      const b = button(o, () => {
+        if (n !== quiz.answer) { b.classList.add("wrong"); sound.play("wrong"); tip.textContent = `Not quite. ${quiz.question}`; return; }
+        b.classList.add("right");
+        sound.play("right");
+        for (const x of box.children) x.disabled = true;
+        done("", quiz.why);
+      }, "");
+      return b;
+    }));
+    return box;
+  },
+  // Say it in your own words. The three ideas are your cues; the lamp shines when you've said them.
+  explain(i, l) {
+    this.now = { i, l, hint: 0, seen: false };
+    this.put("lesson", el("h1", "", l.ask));
+    $("#learn-say").hidden = false;
+    $("#learn-cues").replaceChildren(...l.ideas.map((x) => { const li = el("li"); li.append(el("b", "", x.name), el("span", "", x.hint)); return li; }));
+    $("#learn-text").value = "";
+    $("#learn-helps").replaceChildren();
+    $("#learn-hint").hidden = false;
+    $("#learn-hint").textContent = "Give me a hint";
+    $("#learn-check").textContent = "Check it";
+    $("#learn-check").onclick = () => this.heard(true);
+    setStatus("#learn-status", this.has(i) ? `Your proof: “${shorten(this.data.map.skills[i].builds_on, 110)}”` : "");
+    this.say("ready");
+  },
+  say(mode) {
+    const typing = mode === "type" || mode === "check";
+    $("#learn-text").hidden = !typing;
+    $("#learn-speak").hidden = mode === "live" || mode === "done";
+    $("#learn-speak").className = mode === "ready" ? "next" : "quiet";
+    $("#learn-speak").textContent = mode === "check" ? "Say it again" : mode === "type" ? "Speak instead" : "Speak";
+    $("#learn-stop").hidden = mode !== "live";
+    $("#learn-check").hidden = !typing && mode !== "done";
+    $("#learn-type").hidden = mode !== "ready";
+    if (mode === "type") $("#learn-text").focus();
+  },
+  hint() {
+    const { l } = this.now, [name, text] = [["Start like this", l.starter], ["One good answer", `${l.model_answer} Now say it your way.`]][this.now.hint];
+    const p = el("p");
+    p.append(el("b", "", `${name}: `), document.createTextNode(text));
+    $("#learn-helps").append(p);
+    this.now.seen ||= this.now.hint === 1;
+    this.now.hint++;
+    $("#learn-hint").textContent = "Show me an answer";
+    $("#learn-hint").hidden = this.now.hint > 1;
+  },
+  async heard(asked = false) {
+    const now = this.now, answer = $("#learn-text").value.trim();
+    if (state.page !== "bridge" || $("#learn-say").hidden || !now) return;
+    if (!answer) { if (asked) setStatus("#learn-status", "Say anything, even if it’s wrong. You’ll fix it from there."); return; }
+    try {
+      const out = await this.ask("bridgeCheck", { question: now.l.ask, ideas: now.l.ideas, answer }, "Listening back", ["Looking for the three ideas"]);
+      if (!out || now !== this.now) return;
+      [...$("#learn-cues").children].forEach((li, n) => { li.className = out.covered[n] ? "got" : "miss"; li.lastChild.textContent = out.covered[n] ? "You said it" : now.l.ideas[n].nudge; });
+      if (!out.passed) { setStatus("#learn-status", out.wrong || "Nearly. Add what’s still white, and say it again."); return this.say("check"); }
+      this.say("done");
+      $("#learn-hint").hidden = true;
+      const go = $("#learn-check");
+      if (now.seen) { // copying isn't remembering: one more go without the answer on screen
+        setStatus("#learn-status", "Good. Once more without the answer showing, and the light comes on.");
+        go.textContent = "Say it without help";
+        go.onclick = () => this.explain(now.i, now.l);
+        return;
+      }
+      if (!this.data.lit.includes(now.i)) this.data.lit.push(now.i);
+      saveSoon();
+      setStatus("#learn-status", out.say);
+      go.textContent = "Turn the light on";
+      go.onclick = () => { this.map(); sound.play("lamp"); };
+    } catch (err) { setStatus("#learn-status", `${err.message} Your words are still here.`, true); this.say("check"); }
   },
 };
 
@@ -583,13 +747,11 @@ const TELL_ASK = "What was going on, what did you do, and how did it end?";
 
 const tell = {
   back: null, ideas: null, key: "", loading: null, draft: null, mode: "", audio: null, clip: "", run: 0,
-  toNextQuestion: { label: "Next question", go() {
-    // Questions still being written, or that failed, are explained on the question page.
-    if (iv.pending || iv.pendingError) ivShow("question", "forward", () => queueMicrotask(nextQuestion));
-    else nextQuestion();
-  } },
+  toHall: { label: "Back to the hallway", go: () => go("hall") },
+  // The Stories door: the shelf, wherever the interview was left.
+  visit() { this.back = this.toHall; go("interview", () => ivShow("story", "forward", () => this.pick()), "stories"); },
+  say(mode) { $("#tell-talk").dataset.say = mode; },
   toCard: { label: "Back to your card", go: () => ivShow("summary", "back", renderSummary) },
-  toSetup: { label: "Done", go: () => ivShow("setup", "back", () => renderHistory()) },
 
   prefetch() {
     const key = fitKey();
@@ -606,13 +768,12 @@ const tell = {
     ivShow("story", "forward", () => (story ? this.show(story) : this.pick()));
   },
   // Every step of telling a story is one screen: a heading, a body, and what you can do next.
-  screen({ kicker = "Your stories", title, soft = "", body = [], ask = "", left, actions = [] }) {
+  screen({ title, soft = "", body = [], ask = "", left, actions = [] }) {
     this.run++;
     cancelRecording();
     player?.pause();
-    $("#tell-kicker").textContent = kicker;
-    window.motion?.settle($("#tell-title"));
-    $("#tell-title").replaceChildren(document.createTextNode(title), ...(soft ? [el("br"), el("span", "soft", soft)] : []));
+    $("#tell-title").textContent = title;
+    $("#tell-kicker").textContent = soft;
     $("#tell-body").replaceChildren(...body);
     $("#tell-talk").hidden = !ask;
     $("#tell-ask").textContent = ask;
@@ -626,30 +787,39 @@ const tell = {
   },
   typing(on) {
     $("#tell-type").hidden = !on;
-    $("#story-speak").hidden = $("#story-type").hidden = on;
+    this.say(on ? "type" : "ready");
     if (on) $("#story-text").focus();
   },
-  leave() { return { label: this.back === this.toNextQuestion ? "Skip ›" : "‹ Back", go: () => { cancelRecording(); this.run++; this.back.go(); } }; },
+  leave() { return { label: this.back.label, go: () => { cancelRecording(); this.run++; this.back.go(); } }; },
 
+  // The shelf. Told stories are books; the ones your resume suggests are still blank.
   async pick() {
     this.mode = "pick";
-    const wait = el("p", "dim", "Finding stories in your resume…");
-    const saved = storyList().slice().sort(newest);
-    const told = el("div", "told");
-    if (saved.length) told.append(el("p", "eyebrow", "Already saved"), ...saved.map((s) => storyRow(s, () => this.show(s))));
-    this.screen({ title: "Pick one and tell it.", soft: "Just talk. Messy is fine.", body: [wait, told], left: this.leave() });
+    const saved = storyList().slice().sort(newest), shelf = el("div");
+    shelf.id = "shelf";
+    const COVERS = [["#ff5426", "#2b0b02"], ["#ffc42e", "#3a1400"], ["#f6b3c3", "#4b1424"], ["#fbeedd", "#1d4a38"], ["#7fa3ff", "#0f1c6b"]];
+    const book = (title, open, i, cover) => {
+      const b = button("", () => { sound.play("book"); open(); }, `book${cover ? "" : " blank"}`);
+      b.append(el("b", "", shorten(title, 34)));
+      b.title = title;
+      b.style.setProperty("--h", `${[94, 82, 90, 76, 86][i % 5]}%`);
+      if (cover) { b.style.setProperty("--b", cover[0]); b.style.setProperty("--f", cover[1]); }
+      return b;
+    };
+    shelf.append(...saved.map((s, i) => book(s.title || "Untitled story", () => this.show(s), i, COVERS[i % COVERS.length])));
+    this.screen({ title: saved.length ? "Your stories" : "Tell one, and it goes on the shelf.", soft: saved.length ? "Open one, or tell a new one. Just talk." : "Just talk. Messy is fine.", body: [shelf], left: this.leave(), actions: [button("Tell a new one", () => this.talk({ title: "A new story", line: "" }, true), "next")] });
     const run = this.run;
     await this.prefetch();
     if (run !== this.run) return;
     const fresh = (this.ideas || []).filter((i) => !storyList().some((s) => s.seed && s.seed === i.line));
-    const cards = el("div", "starters three");
-    cards.append(...(fresh.length ? fresh : GENERIC).map((i) => { const b = button("", () => this.talk(i), "starter"); b.append(el("b", "", i.title), ...(i.line ? [el("span", "", shorten(i.line, 90))] : [])); return b; }));
-    wait.replaceWith(cards);
+    shelf.append(...(fresh.length ? fresh : GENERIC).map((idea, i) => { const b = book(idea.title, () => this.talk(idea, true), i + saved.length); if (idea.line) b.title = idea.line; return b; }));
   },
-  talk(idea) {
+  // `listen` starts the microphone straight away: you came here to talk.
+  talk(idea, listen = false) {
     this.mode = "tell";
     this.draft = { id: "", seed: idea.line, title: idea.title, parts: [], question: TELL_ASK };
-    this.screen({ title: idea.title, soft: "About 30 seconds.", ask: TELL_ASK, left: { label: "‹ Pick another", go: () => this.pick() } });
+    this.screen({ title: idea.title, soft: idea.line ? `From your resume: “${shorten(idea.line, 120)}”` : "", ask: TELL_ASK, left: { label: "Back to the shelf", go: () => this.pick() } });
+    if (listen) startRecording("story");
   },
   // Words arrived, spoken or typed.
   async heard() {
@@ -672,17 +842,17 @@ const tell = {
       if (run !== this.run) return; // moved on meanwhile
       if (!out.missing) return this.show(saveStoryAs(out, d));
       d.question = out.missing;
-      this.screen({ title: out.missing, soft: "One short answer.", body: out.steps.length ? [chain(out.steps)] : [], ask: "Just the missing part.", left: { label: "Keep it as it is ›", go: () => this.show(saveStoryAs(out, d)) } });
+      this.screen({ title: out.missing, soft: "One short answer.", body: out.steps.length ? [chain(out.steps)] : [], ask: "Just the missing part.", left: { label: "Keep it as it is", go: () => this.show(saveStoryAs(out, d)) } });
     } catch (err) {
       if (run !== this.run) return;
       $("#tell-talk").hidden = true;
       setStatus("#story-status", `${err.message} What you said is safe.`, true);
-      $("#tell-actions").replaceChildren(button("Keep it as I said it", asSaid, "btn ghost"), button("Try again", () => { this.shape(done); }));
+      $("#tell-actions").replaceChildren(button("Try again", () => { this.shape(done); }, "next"), button("Keep it as I said it", asSaid, "quiet"));
     } finally { stop(); }
   },
   show(st) {
     this.mode = "show";
-    const box = el("div", "panel tell-card");
+    const box = el("div", "tell-card open-book");
     if (st.steps?.length) box.append(el("p", "eyebrow", "Remember it like this"), chain(st.steps));
     if (usesLine(st)) box.append(el("p", "fix-more", `${usesLine(st)}.`));
     const full = el("details", "more");
@@ -690,19 +860,19 @@ const tell = {
     full.append(el("summary", "", "The full story"), el("p", "full", st.text));
     const tools = el("div", "ctas");
     tools.append(
-      button("Tell it again", () => { this.mode = "tell"; this.draft = { id: st.id, seed: st.seed || "", title: st.title, parts: [], question: TELL_ASK }; this.screen({ title: st.title, soft: "One more time.", ask: TELL_ASK, left: { label: "‹ Back", go: () => this.show(st) } }); }, "link small-link"),
-      button("Fix the words", () => { this.mode = "edit"; this.draft = { id: st.id, seed: st.seed || "", title: st.title, parts: [], question: TELL_ASK }; this.screen({ title: st.title, ask: "Change anything that's wrong.", left: { label: "‹ Back", go: () => this.show(st) } }); $("#story-text").value = st.text; this.typing(true); }, "link small-link"),
+      button("Tell it again", () => { this.mode = "tell"; this.draft = { id: st.id, seed: st.seed || "", title: st.title, parts: [], question: TELL_ASK }; this.screen({ title: st.title, soft: "One more time.", ask: TELL_ASK, left: { label: "Back", go: () => this.show(st) } }); }, "link small-link"),
+      button("Fix the words", () => { this.mode = "edit"; this.draft = { id: st.id, seed: st.seed || "", title: st.title, parts: [], question: TELL_ASK }; this.screen({ title: st.title, ask: "Change anything that's wrong.", left: { label: "Back", go: () => this.show(st) } }); $("#story-text").value = st.text; this.typing(true); }, "link small-link"),
       button("Delete", () => { if (!confirm(`Delete “${st.title}”?`)) return; store.stories = storyList().filter((x) => x.id !== st.id); saveSoon(); this.pick(); }, "link small-link"));
     if (!isStory(st)) tools.replaceChildren(tools.lastChild); // an older draft: read it or delete it
     box.append(full, tools);
-    this.screen({ title: st.title, body: [box], left: { label: "‹ All stories", go: () => this.pick() },
-      actions: [...(st.steps?.length ? [button("Practise it", () => this.practise(st), "btn ghost")] : []), button(this.back.label, () => { this.run++; this.back.go(); })] });
+    this.screen({ title: st.title, body: [box], left: { label: "Back to the shelf", go: () => this.pick() },
+      actions: [...(st.steps?.length ? [button("Practise it", () => this.practise(st), "next")] : []), ...(this.back === this.toHall ? [] : [button(this.back.label, () => { this.run++; this.back.go(); }, "quiet")])] });
   },
   practise(st) {
     this.mode = "practise";
     this.draft = { story: st };
     this.audio = null;
-    this.screen({ title: st.title, soft: "Tell it from these words.", body: [chain(st.steps)], ask: "Use your own words each time.", left: { label: "‹ Back", go: () => this.show(st) } });
+    this.screen({ title: st.title, soft: "Tell it from these words.", body: [chain(st.steps)], ask: "Use your own words each time.", left: { label: "Back", go: () => this.show(st) } });
   },
   async checked(said) {
     const st = this.draft.story, run = this.run;
@@ -716,7 +886,7 @@ const tell = {
     if (this.clip) URL.revokeObjectURL(this.clip);
     this.clip = this.audio ? wavUrl([this.audio]) : "";
     this.audio = null;
-    $("#tell-actions").replaceChildren(...(this.clip ? [button("Hear yourself", () => playTry({ url: this.clip }), "btn ghost")] : []), button(this.back.label, () => { this.run++; this.back.go(); }));
+    $("#tell-actions").replaceChildren(...(this.clip ? [button("Hear yourself", () => playTry({ url: this.clip }), "quiet")] : []), button("Tell it again", () => this.practise(st), "next"));
   },
 };
 
@@ -731,7 +901,7 @@ function storyBlock() {
   const box = el("div", "story-rows");
   const mine = myStories();
   box.append(...mine.slice(0, 3).map((s) => storyRow(s, () => tell.open(tell.toCard, s))));
-  box.append(button(mine.length ? (mine.length > 3 ? "All your stories ›" : "Tell another ›") : "Tell your first story ›", () => tell.open(tell.toCard), "link small-link"));
+  box.append(button(mine.length ? (mine.length > 3 ? "All your stories" : "Tell another") : "Tell your first story", () => tell.open(tell.toCard), "link small-link"));
   return box;
 }
 
@@ -773,7 +943,7 @@ async function showFittingStories(q) {
   $("#iv-stories-list").replaceChildren(...matches.slice(0, 1).map((m) => {
     const st = storyList().find((x) => x.id === m.id);
     const d = el("div", "story-fit");
-    d.append(el("b", "", m.title), st?.steps?.length ? chain(st.steps) : el("p", "", shorten(st?.text || "", 140)));
+    d.append(el("b", "", `Your story fits: ${m.title}`), st?.steps?.length ? chain(st.steps) : el("p", "", shorten(st?.text || "", 140)));
     return d;
   }));
   box.hidden = matches.length === 0;
@@ -795,7 +965,7 @@ function showStartHelp(q) {
       pitch.key = key;
       renderPitch(box);
     } catch (err) { b.disabled = false; b.textContent = "Help me start"; note.textContent = err.message; }
-  }, "btn ghost sm");
+  }, "quiet");
   const note = el("p", "small");
   note.setAttribute("role", "status");
   box.replaceChildren(b, note);
@@ -835,25 +1005,35 @@ function asksBlock() {
 }
 
 // ---------- wire up ----------
-for (const b of $$("[data-when]")) b.addEventListener("click", () => { setWhen(b.dataset.when); saveSoon(); });
-$("#ai").addEventListener("toggle", () => requestAnimationFrame(placeRing));
+for (const b of $$("[data-when]")) b.addEventListener("click", () => {
+  setWhen(b.dataset.when);
+  saveSoon();
+  state.back = false;
+  if (when === "now") quickStart(); // straight to the question
+  else go("hall");
+});
 $("#after-open").addEventListener("click", () => go("interview", openDebrief));
 $("#iv-more").addEventListener("click", () => {
   const brief = $("#iv-sum-grid").classList.toggle("brief");
   $("#iv-more").textContent = brief ? "See all scores" : "Just the card";
+  if (!brief) $$("#iv-summary [data-count]").forEach(countUp);
 });
 $("#iv-room-open").addEventListener("click", () => openRoom());
 $("#room-back").addEventListener("click", () => ivShow("summary", "back", renderSummary));
-$("#room-mute").addEventListener("click", () => {
-  room.muted = !room.muted;
-  $("#room-mute").textContent = room.muted ? "Turn voices on" : "Mute voices";
-  $("#room-mute").setAttribute("aria-pressed", String(room.muted));
-  if (room.muted && "speechSynthesis" in window) { speechSynthesis.cancel(); }
-});
+$("#learn-speak").addEventListener("click", () => { $("#learn-text").value = ""; startRecording("learn"); });
+$("#learn-stop").addEventListener("click", stopRecording);
+$("#learn-type").addEventListener("click", () => bridge.say("type"));
+$("#learn-hint").addEventListener("click", () => bridge.hint());
+$("#learn-back").addEventListener("click", () => { cancelRecording(); bridge.now = null; bridge.map(); });
 $("#story-speak").addEventListener("click", () => { $("#story-text").value = ""; startRecording("story"); });
 $("#story-type").addEventListener("click", () => tell.typing(true));
 $("#story-done").addEventListener("click", () => tell.heard());
-$("#iv-stories-open").addEventListener("click", () => tell.open(tell.toSetup));
 $("#iv-save-story").addEventListener("click", () => keepAnswer($("#iv-save-story")));
 $("#story-stop").addEventListener("click", stopRecording);
-loadSaved().finally(loadProviders);
+loadSaved().finally(async () => {
+  update();
+  await Promise.all([loadProviders(), voice.check()]);
+  renderMute();
+  // Been here before? The wall opens and you're in the hallway.
+  if ($("#resume").value.trim() && $("#jd").value.trim() && state.page === "setup" && state.desk === "resume") { state.back = true; go("hall"); }
+});

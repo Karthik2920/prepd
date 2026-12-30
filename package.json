@@ -11,22 +11,105 @@
     "try": "node scripts/try-providers.js",
     "try:engine": "node scripts/try-engine.js",
     "app": "electron .",
-    "smoke": "PREPD_SMOKE=1 PREPD_PART=1 electron . & PREPD_SMOKE=1 PREPD_PART=2 electron . ; wait",
-    "smoke:flow": "PREPD_SMOKE=1 PREPD_FLOW=1 electron . & PREPD_SMOKE=1 PREPD_FLOW=2 electron . & PREPD_SMOKE=1 PREPD_FLOW=3 electron . ; wait",
+    "smoke": "PREPD_SMOKE=1 PREPD_PART=1 electron . & PREPD_SMOKE=1 PREPD_PART=2 electron . & PREPD_SMOKE=1 PREPD_PART=3 electron . & PREPD_SMOKE=1 PREPD_PART=4 electron . ; wait",
     "try:voice": "node scripts/try-voice.js",
-    "postinstall": "node scripts/vendor.js"
+    "postinstall": "node scripts/vendor.js",
+    "build:mac": "sh scripts/build-mac.sh"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
     "@huggingface/transformers": "^4.3.2",
     "gsap": "^3.15.1",
+    "kokoro-js": "^1.2.1",
     "mammoth": "^1.13.1",
     "node-html-parser": "^9.0.22",
     "pdfjs-dist": "^6.5.438",
     "word-extractor": "^1.0.4"
   },
   "devDependencies": {
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
-  "main": "desktop/main.js"
+  "main": "desktop/main.js",
+  "overrides": {
+    "kokoro-js": {
+      "@huggingface/transformers": "$@huggingface/transformers"
+    }
+  },
+  "version": "1.0.0",
+  "productName": "Prepd",
+  "author": "Prepd",
+  "build": {
+    "appId": "app.prepd.desktop",
+    "productName": "Prepd",
+    "copyright": "Copyright © 2026 Prepd",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/**/*",
+      "engine/**/*",
+      "ui/**/*",
+      "package.json",
+      "!**/*.map",
+      "!**/*.{md,d.ts,d.mts,d.cts}",
+      "!node_modules/gsap/**",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**",
+      "!node_modules/pdfjs-dist/{web,types,image_decoders}/**",
+      "!node_modules/pdfjs-dist/build/**",
+      "!node_modules/kokoro-js/dist/{kokoro.web.js,kokoro.cjs}",
+      "!node_modules/kokoro-js/voices/*.bin",
+      "node_modules/kokoro-js/voices/{af_heart,am_michael,bf_emma}.bin",
+      "!node_modules/@huggingface/transformers/dist/transformers{.web,.web.min,,.min}.js",
+      "!node_modules/@huggingface/transformers/{src,types}/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/libonnxruntime.1.30.0.dylib"
+    ],
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/**",
+      "node_modules/sharp/**",
+      "node_modules/@img/**",
+      "node_modules/@napi-rs/**"
+    ],
+    "mac": {
+      "category": "public.app-category.education",
+      "icon": "build/icon.icns",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "13.0",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Prepd listens only while you answer a practice question. Your voice is turned into text on this Mac."
+      }
+    },
+    "dmg": {
+      "title": "Prepd",
+      "contents": [
+        {
+          "x": 150,
+          "y": 190
+        },
+        {
+          "x": 390,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "backgroundColor": "#4b1424"
+    },
+    "npmRebuild": false
+  }
 }

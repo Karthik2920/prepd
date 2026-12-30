@@ -113,7 +113,9 @@ Score the candidate's <answer> to the <question> from 1 (poor) to 5 (excellent) 
 A short or empty answer scores low. Do not reward length for its own sake.
 Calibrate to the candidate's level given in <level>: the same answer can be strong for an entry-level role and weak for a senior one.
 
-Then write:
+Fill in fix, fix_why, weak_quote and strong_quote first, then the scores, then the rest.
+
+What to write:
 - verdict: one sentence summing up the answer.
 - strengths and gaps: 1-3 short points each, about this answer.
 - improved_answer: a stronger version in the first person, 120-220 words.
@@ -122,6 +124,9 @@ Then write:
 - used_evidence: the resume lines your improved answer relies on, copied word for word.
 - fix: the ONE change that would help this answer most, as an instruction under 14 words, about what they actually said
   (e.g. "Say which part you built, not what 'we' built."). Nothing else will be shown first, so make it count.
+- fix_why: under 16 words, what the interviewer is missing without it.
+- weak_quote: the exact words from the <answer> or <follow_up_answer> that the fix is about, copied word for word (4-25 words).
+- strong_quote: the best words they said, copied word for word (4-25 words).
 - drill: the single most useful exercise for this answer's weakest area. focus: that area's key. exercise: one concrete
   instruction they can do in under five minutes, about THIS answer (e.g. "Rewrite only your last two sentences so the
   result has a number and a time frame."). Never a generic tip like "practice more".
@@ -181,6 +186,11 @@ const score = { type: "integer", minimum: 1, maximum: 5 };
 export const FEEDBACK_SCHEMA = {
   type: "object",
   properties: {
+    // These four come first so they can be on screen while the rest is still being written.
+    fix: { type: "string" }, // optional: the app falls back to the first gap
+    fix_why: { type: "string" },
+    weak_quote: { type: "string" }, // both quotes are checked against the answer, and dropped if they aren't in it
+    strong_quote: { type: "string" },
     scores: {
       type: "object",
       properties: { relevance: score, structure: score, specificity: score, role_fit: score, credibility: score, standout: score },
@@ -191,7 +201,6 @@ export const FEEDBACK_SCHEMA = {
     gaps: { type: "array", items: { type: "string" }, maxItems: 3 },
     improved_answer: { type: "string" },
     used_evidence: { type: "array", items: { type: "string" } },
-    fix: { type: "string" }, // optional: the app falls back to the first gap
     drill: {
       type: "object",
       properties: { focus: { type: "string", enum: ["relevance", "structure", "specificity", "role_fit", "credibility", "standout"] }, exercise: { type: "string" } },

@@ -115,7 +115,7 @@ export async function followUp({ resume, jd, question, answer, provider, model }
   question = clean(question, LIMITS.question, "a question");
   answer = clean(answer, LIMITS.answer, "your answer");
   const out = await ask({
-    provider, model, system: P.FOLLOWUP_SYSTEM, prompt: P.followUpPrompt({ resume, jd, question, answer }), schema: P.FOLLOWUP_SCHEMA,
+    provider, model, quick: true, system: P.FOLLOWUP_SYSTEM, prompt: P.followUpPrompt({ resume, jd, question, answer }), schema: P.FOLLOWUP_SCHEMA,
     mock: () => M.mockFollowUp({ answer }),
   });
   const q = out.follow_up.trim().slice(0, 300);
@@ -124,7 +124,27 @@ export async function followUp({ resume, jd, question, answer, provider, model }
   return { needed: true, follow_up: q, about };
 }
 
-export async function getFeedback({ resume, jd, question, answer, followUp: probe = "", followAnswer = "", level = "entry", type = "", provider, model }) {
+// A quote is only shown if the person really said it.
+const ownWords = (quote, said) => {
+  const q = String(quote || "").trim().replace(/^["“]+|["”]+$/g, "").slice(0, 240);
+  return q && isGrounded(q, said) ? q : "";
+};
+
+// Models sometimes escape quotes twice, which would show a backslash on screen.
+const plainQuotes = (text) => String(text || "").replace(/\\+(?=["'])/g, "");
+const fixText = (t) => plainQuotes(t).trim().slice(0, 160);
+const fixWhy = (t) => plainQuotes(t).trim().slice(0, 200);
+
+// The fix is written first, so it can be shown while the scores are still coming. Reads the finished
+// text fields out of half-written JSON; null until all four are there.
+export function earlyFix(json, said) {
+  const get = (key) => { const m = json.match(new RegExp(`"${key}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*")`)); try { return m ? JSON.parse(m[1]) : null; } catch { return null; } };
+  const [fix, why, weak, strong] = ["fix", "fix_why", "weak_quote", "strong_quote"].map(get);
+  if (!fix?.trim() || why === null || weak === null || strong === null) return null;
+  return { fix: fixText(fix), fix_why: fixWhy(why), weak_quote: ownWords(weak, said), strong_quote: ownWords(strong, said) };
+}
+
+export async function getFeedback({ resume, jd, question, answer, followUp: probe = "", followAnswer = "", level = "entry", type = "", provider, model, onEarly }) {
   if (!TYPES.includes(type)) type = "";
   if (!LEVEL_IDS.includes(level)) level = "entry";
   resume = clean(resume, LIMITS.resume, "your resume");
@@ -134,9 +154,11 @@ export async function getFeedback({ resume, jd, question, answer, followUp: prob
   probe = clean(probe, LIMITS.question, "", false);
   followAnswer = clean(followAnswer, LIMITS.answer, "", false);
   const said = followAnswer ? `${answer}\n${followAnswer}` : answer; // everything the candidate said
+  let shown = false;
+  const onPartial = onEarly && ((json) => { if (shown) return; const early = earlyFix(json, said); if (early) { shown = true; onEarly(early); } });
 
   const out = await ask({
-    provider, model, system: P.FEEDBACK_SYSTEM, prompt: P.feedbackPrompt({ resume, jd, question, answer, followUp: probe, followAnswer, level, type }), schema: P.FEEDBACK_SCHEMA,
+    provider, model, quick: true, onPartial, system: P.FEEDBACK_SYSTEM, prompt: P.feedbackPrompt({ resume, jd, question, answer, followUp: probe, followAnswer, level, type }), schema: P.FEEDBACK_SCHEMA,
     mock: () => M.mockFeedback({ resume, answer: said }),
   });
   // Scores are already checked to be whole numbers from 1 to 5 by validate() in ai.js.
@@ -148,7 +170,10 @@ export async function getFeedback({ resume, jd, question, answer, followUp: prob
     verdict: out.verdict.trim(),
     strengths: tidy(out.strengths, 3),
     gaps: tidy(out.gaps, 3),
-    fix: String(out.fix || "").trim().slice(0, 160) || tidy(out.gaps, 1)[0] || out.drill.exercise.trim().slice(0, 160), // the one thing shown first
+    fix: fixText(out.fix) || tidy(out.gaps, 1)[0] || out.drill.exercise.trim().slice(0, 160), // the one thing shown first
+    fix_why: fixWhy(out.fix_why),
+    weak_quote: ownWords(out.weak_quote, said),
+    strong_quote: ownWords(out.strong_quote, said),
     improved_answer: improved,
     placeholders: placeholdersIn(improved),
     used_evidence: groundedOnly(out.used_evidence, resume, said),
@@ -206,7 +231,7 @@ export async function chat({ resume, jd, messages, provider, model }) {
   if (!history.length || history[history.length - 1].role !== "user") throw new AiError("bad_input", "Please type a message.");
 
   const out = await ask({
-    provider, model, system: P.CHAT_SYSTEM, prompt: P.chatPrompt({ resume, jd, messages: history }), schema: P.CHAT_SCHEMA,
+    provider, model, quick: true, system: P.CHAT_SYSTEM, prompt: P.chatPrompt({ resume, jd, messages: history }), schema: P.CHAT_SCHEMA,
     mock: () => M.mockReply(history),
   });
   const reply = out.reply.trim();

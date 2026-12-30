@@ -13,7 +13,9 @@ export const mock = {
     return { installed: true, signedIn: true };
   },
 
-  async ask({ schema, mock }) {
-    return mock ? mock() : exampleFromSchema(schema);
+  async ask({ schema, mock, onPartial }) {
+    const out = mock ? mock() : exampleFromSchema(schema);
+    onPartial?.(JSON.stringify(out)); // like the real ones: the first part can show early
+    return out;
   },
 };

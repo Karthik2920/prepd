@@ -56,10 +56,41 @@ The topic is in <question>. Teach the single most useful idea in it for an inter
 - ideas: exactly 3 things a good answer mentions. name: 1-3 words. hint: a question that points to it without giving it away. nudge: under 12 words, shown if they miss it.
 - starter: the first half of a sentence they could begin with, with ___ for the parts to fill in.
 - model_answer: a good beginner's answer in two or three sentences. No claims about their experience.
+- activity: a small thing to do with their hands that shows the idea, using everyday objects. Pick the kind that fits best:
+  - "sort": three drawers of cards, for finding, filtering, organising or choosing. goal: what to find, under 6 words. drawers: exactly 3, each with a one-word name and 3-6 cards.
+    Exactly one drawer holds the cards to pull out (2 or 3 with right: true, the others false). text: 1-2 words. detail: 1-3 words that let a beginner tell right from wrong.
+  - "cut": a wordy message to shorten, for writing, communicating or prioritising. parts: 4-6 pieces of one message in order; keep: true for the 2-3 that matter.
+  - "match": three pairs to join, for terms, tools or roles. pairs: exactly 3. left: 1-2 words. right: what it does, under 7 words.
+  Leave the lists for the other kinds empty. took: one sentence saying what they just did, using the real term for it.
 If you are not sure a fact is right, leave it out.`;
 export const LESSON_SCHEMA = obj({ title: S, known: S, idea: S, example: S,
   quiz: obj({ question: S, options: { type: "array", maxItems: 3, items: S }, answer: { type: "integer", minimum: 0, maximum: 2 }, why: S }),
-  ask: S, ideas: { type: "array", maxItems: 3, items: obj({ name: S, hint: S, nudge: S }) }, starter: S, model_answer: S });
+  ask: S, ideas: { type: "array", maxItems: 3, items: obj({ name: S, hint: S, nudge: S }) }, starter: S, model_answer: S,
+  activity: obj({ kind: { type: "string", enum: ["sort", "cut", "match"] }, goal: S, took: S,
+    drawers: { type: "array", maxItems: 3, items: obj({ name: S, cards: { type: "array", maxItems: 6, items: obj({ text: S, detail: S, right: { type: "boolean" } }) } }) },
+    parts: { type: "array", maxItems: 6, items: obj({ text: S, keep: { type: "boolean" } }) },
+    pairs: { type: "array", maxItems: 3, items: obj({ left: S, right: S }) } }) });
+
+// An activity must have one clear right answer. If the AI's doesn't, the lesson uses its quick question instead.
+export function checkActivity(a) {
+  const base = { kind: a?.kind, goal: text(a?.goal, 80), took: text(a?.took, 200) };
+  if (base.kind === "sort") {
+    const drawers = (a.drawers || []).map((d) => ({ name: text(d.name, 18), cards: (d.cards || []).map((c) => ({ text: text(c.text, 24), detail: text(c.detail, 28), right: c.right === true })).filter((c) => c.text) }));
+    const holds = drawers.filter((d) => d.cards.some((c) => c.right));
+    const wanted = holds[0]?.cards.filter((c) => c.right).length || 0;
+    const names = new Set(drawers.map((d) => d.name.toLowerCase()));
+    if (drawers.length === 3 && names.size === 3 && !names.has("") && drawers.every((d) => d.cards.length >= 2) && holds.length === 1 && wanted >= 1 && wanted < holds[0].cards.length && base.goal) return { ...base, drawers };
+  }
+  if (base.kind === "cut") {
+    const parts = (a.parts || []).map((p) => ({ text: text(p.text, 120), keep: p.keep === true })).filter((p) => p.text);
+    if (parts.length >= 3 && parts.some((p) => p.keep) && parts.some((p) => !p.keep)) return { ...base, parts };
+  }
+  if (base.kind === "match") {
+    const pairs = (a.pairs || []).map((p) => ({ left: text(p.left, 30), right: text(p.right, 70) })).filter((p) => p.left && p.right);
+    if (pairs.length === 3 && new Set(pairs.map((p) => p.left.toLowerCase())).size === 3 && new Set(pairs.map((p) => p.right.toLowerCase())).size === 3) return { ...base, pairs };
+  }
+  return null;
+}
 
 export async function bridgeLesson({ resume, jd, skill, provider, model }) {
   resume = need(resume, LIMITS.resume, "your resume");
@@ -72,7 +103,7 @@ export async function bridgeLesson({ resume, jd, skill, provider, model }) {
     title: text(out.title, 60), known: text(out.known, 400), idea: text(out.idea, 500), example: text(out.example, 700),
     quiz: { question: text(out.quiz.question, 240), options, answer: out.quiz.answer, why: text(out.quiz.why, 300) },
     ask: text(out.ask, 240), ideas: out.ideas.map((i) => ({ name: text(i.name, 40), hint: text(i.hint, 120), nudge: text(i.nudge, 120) })),
-    starter: text(out.starter, 240), model_answer: text(out.model_answer, 600),
+    starter: text(out.starter, 240), model_answer: text(out.model_answer, 600), activity: checkActivity(out.activity),
   };
 }
 
@@ -93,7 +124,7 @@ export async function bridgeCheck({ question, ideas, answer, provider, model }) 
   answer = need(answer, LIMITS.answer, "your answer");
   const names = (Array.isArray(ideas) ? ideas : []).slice(0, 3).map((i) => `${text(i?.name, 40)}: ${text(i?.hint, 120)}`);
   if (names.length !== 3) throw new AiError("bad_input", "Open the lesson again first.");
-  const out = await ask({ provider, model, system: CHECK_SYSTEM, prompt: `${fence("question", question)}\n\nIdeas:\n${names.map((n, i) => `${i + 1}. ${n}`).join("\n")}\n\n${fence("answer", answer)}`, schema: CHECK_SCHEMA,
+  const out = await ask({ provider, model, quick: true, system: CHECK_SYSTEM, prompt: `${fence("question", question)}\n\nIdeas:\n${names.map((n, i) => `${i + 1}. ${n}`).join("\n")}\n\n${fence("answer", answer)}`, schema: CHECK_SCHEMA,
     mock: () => { const w = answer.split(/\s+/); return { ideas: [0, 1, 2].map((i) => ({ covered: w.length >= (i + 1) * 5, quote: w.slice(0, 5).join(" ") })), wrong: "", say: "(Mock) Longer answers count as covering more ideas." }; } });
   // An idea counts only if the AI can point at the person's own words for it.
   const covered = [0, 1, 2].map((i) => Boolean(out.ideas[i]?.covered && isGrounded(out.ideas[i].quote, answer)));
@@ -115,5 +146,11 @@ function mockLesson(skill) {
     quiz: { question: "At the coat check, what is the key?", options: ["The coat", "The ticket", "The counter"], answer: 1, why: "The ticket is what you use to find the coat." },
     ask: `(Mock) How would you explain ${skill} to a teammate?`,
     ideas: [{ name: "The key", hint: "What do you look things up by?", nudge: "Say what you use to find it." }, { name: "The value", hint: "What do you get back?", nudge: "Say what is stored." }, { name: "The reason", hint: "When does it help?", nudge: "Say when you'd use it." }],
-    starter: "It stores a ___ under a ___, so I can ___.", model_answer: "It stores a value under a key, so I can find it quickly. I'd use it to look up a customer by their ID." };
+    starter: "It stores a ___ under a ___, so I can ___.", model_answer: "It stores a value under a key, so I can find it quickly. I'd use it to look up a customer by their ID.",
+    activity: { kind: ["sort", "cut", "match"][skill.length % 3], goal: "Find the late orders", took: "(Mock) You asked for only the rows you need. That's a query.",
+      drawers: [{ name: "Customers", cards: [{ text: "Lee", detail: "Leeds", right: false }, { text: "Rosa", detail: "Hull", right: false }] },
+        { name: "Orders", cards: [{ text: "Lee", detail: "Late", right: true }, { text: "Kim", detail: "On time", right: false }, { text: "Amir", detail: "Late", right: true }] },
+        { name: "Products", cards: [{ text: "Lamp", detail: "£20", right: false }, { text: "Desk", detail: "£90", right: false }] }],
+      parts: [{ text: "Hi, just wanted to quickly say that", keep: false }, { text: "the report is late", keep: true }, { text: "and basically the reason is that", keep: false }, { text: "the data came in wrong", keep: true }],
+      pairs: [{ left: "Key", right: "what you look it up by" }, { left: "Value", right: "what you get back" }, { left: "Table", right: "where they are kept" }] } };
 }

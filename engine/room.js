@@ -57,7 +57,7 @@ export async function panel({ jd, exchanges, retried = 0, provider, model }) {
   if (!list.length) throw new AiError("bad_input", "Answer at least one question first.");
   retried = list.some((x) => x.n === Number(retried)) ? Number(retried) : 0;
 
-  const out = await ask({ provider, model, system: PANEL_SYSTEM, prompt: panelPrompt({ jd, exchanges: list, retried }), schema: PANEL_SCHEMA, mock: () => mockPanel(list, retried) });
+  const out = await ask({ provider, model, quick: true, system: PANEL_SYSTEM, prompt: panelPrompt({ jd, exchanges: list, retried }), schema: PANEL_SCHEMA, mock: () => mockPanel(list, retried) });
   if (out.panelists.length !== 3) throw new AiError("bad_output", "The panel didn't show up. Please try again.");
   const said = list.map((x) => x.answer).join("\n");
   const asked = list.map((x) => x.question).join("\n");
@@ -124,7 +124,7 @@ export async function surprise({ resume, jd, asked, provider, model }) {
   if (!resume || !jd) throw new AiError("bad_input", "Please add your resume and the job.");
   const before = (Array.isArray(asked) ? asked : []).slice(0, 12).map((q) => text(q, LIMITS.question)).filter(Boolean);
   const prompt = `${fence("resume", resume)}\n\n${fence("job_description", jd)}\n\nAlready asked:\n${before.map((q) => fence("question", q)).join("\n")}`;
-  const out = await ask({ provider, model, system: SURPRISE_SYSTEM, prompt, schema: SURPRISE_SCHEMA,
+  const out = await ask({ provider, model, quick: true, system: SURPRISE_SYSTEM, prompt, schema: SURPRISE_SCHEMA,
     mock: () => ({ question: "(Mock) Tell me about a plan of yours that fell apart. What did you do next?", testing: "(Mock) Whether you can adapt.", clue: "Think of a time something changed late.", evidence: [] }) });
   const question = text(out.question, 300);
   if (!question || before.includes(question)) throw new AiError("bad_output", "No surprise question this time.");

@@ -57,7 +57,7 @@ export async function shapeStory({ seed, parts, done = false, provider, model })
   if (!said.length) throw new AiError("bad_input", "Tell the story first.");
   const own = said.map((p) => p.said);
   const prompt = `${seed ? `${fence("resume_line", seed)}\n\n` : ""}${said.map((p) => `${fence("question", p.question)}\n${fence("said", p.said)}`).join("\n\n")}`;
-  const out = await ask({ provider, model, system: SHAPE_SYSTEM, prompt, schema: SHAPE_SCHEMA, mock: () => mockShape(said) });
+  const out = await ask({ provider, model, quick: true, system: SHAPE_SYSTEM, prompt, schema: SHAPE_SCHEMA, mock: () => mockShape(said) });
 
   const made = (s) => unverifiedNumbers(s, seed, ...own).length > 0 || placeholdersIn(s).length > 0;
   const steps = out.steps.map((s) => ({ words: text(s.words, 60), quote: text(s.quote, 200) })).filter((s) => s.words && isGrounded(s.quote, seed, ...own) && !made(s.words));

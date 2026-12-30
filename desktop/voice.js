@@ -21,7 +21,7 @@ function start() {
   worker = utilityProcess.fork(path.join(here, "voice-worker.js"), [], {
     serviceName: "Prepd voice",
     // The model is kept with the app's own data, so it's downloaded only once.
-    env: { ...process.env, PREPD_MODEL_DIR: path.join(app.getPath("userData"), "models") },
+    env: { ...process.env, PREPD_MODEL_DIR: process.env.PREPD_MODELS || path.join(app.getPath("userData"), "models") },
   });
   worker.on("message", (msg) => {
     if (msg.type === "progress") notify({ state: "downloading", progress: msg.progress });
@@ -60,13 +60,13 @@ export function prepareVoice() {
   return { ready };
 }
 
-export function transcribeAudio({ audio }) {
+export function transcribeAudio({ audio, preview }) {
   if (!(audio instanceof Float32Array)) throw new AiError("bad_input", "No recording to transcribe.");
   start();
   const id = nextId++;
   return new Promise((resolve, reject) => {
     waiting.set(id, { resolve, reject });
-    worker.postMessage({ type: "transcribe", id, audio });
+    worker.postMessage({ type: "transcribe", id, audio, preview: preview === true });
   });
 }
 

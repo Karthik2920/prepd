@@ -28,7 +28,7 @@ export const codex = {
     return { installed: true, signedIn, path: bin };
   },
 
-  async ask({ system, prompt, schema, model, timeoutMs }) {
+  async ask({ system, prompt, schema, model, timeoutMs, quick = false }) {
     const bin = await findBinary("codex", EXTRA_DIRS);
     if (!bin) throw new AiError("not_installed", "Codex isn't installed.");
 
@@ -51,6 +51,7 @@ export const codex = {
         "-",                        // read the prompt from stdin
       ];
       if (model) args.splice(1, 0, "-m", model);
+      if (quick) args.splice(1, 0, "-c", 'model_reasoning_effort="low"'); // someone is waiting on screen
 
       // Codex has no separate system prompt option, so the instructions go first in the prompt.
       const input = `<instructions>\n${system}\n</instructions>\n\n${prompt}`;

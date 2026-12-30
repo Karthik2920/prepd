@@ -26,7 +26,7 @@ port.on("message", async ({ data }) => {
       const text = await transcribe(data.audio, { cacheDir, onProgress });
       // How it sounded: pace, pauses, fillers, hedging, pitch. Measured here, off the main thread.
       let delivery = null;
-      try {
+      if (!data.preview) try {
         delivery = analyzeDelivery(data.audio, text);
         delivery.notes = deliveryNotes(delivery);
       } catch { /* the words still count even if the measuring fails */ }

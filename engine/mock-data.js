@@ -50,7 +50,7 @@ export function mockQuestions({ resume, jd, type, count }) {
   const j = contentLines(jd);
   if (!r.length || !j.length) return { input_ok: false, input_problem: "(Mock) The resume or job description looks empty.", role_title: "", questions: [] };
   const questions = Array.from({ length: count }, (_, i) => {
-    const kind = type === "mixed" ? (i % 2 ? "technical" : "behavioral") : type;
+    const kind = type === "mixed" ? (i % 2 ? "technical" : "behavioral") : type === "technical" ? "technical" : "behavioral";
     const jdLine = j[i % j.length];
     const resumeLine = bestMatch(jdLine, r).line || r[i % r.length];
     return {
@@ -92,6 +92,7 @@ export function mockFeedback({ resume, answer }) {
   const base = n < 40 ? 2 : n < 120 ? 3 : 4;
   const hasNumber = /\d/.test(answer);
   const line = contentLines(resume)[0] || "";
+  const sentences = (String(answer).match(/[^.!?\n]+[.!?]?/g) || []).map((x) => x.trim()).filter((x) => x.length > 3);
   return {
     scores: { relevance: base, structure: base, specificity: Math.min(5, base + (hasNumber ? 1 : 0)), role_fit: base, credibility: base, standout: Math.max(1, base - 1) },
     verdict: `(Mock) A ${n}-word answer. Connect a real AI to get genuine feedback.`,
@@ -100,6 +101,9 @@ export function mockFeedback({ resume, answer }) {
     improved_answer: `${line ? `In one of my roles, I did this: ${line}` : "[Pick a real example from your resume.]"} [Describe the situation and why it mattered.] My part was [what you were responsible for]. I [the specific steps you took]. As a result, [your result, e.g. time saved or users helped]. What I took from it was [one lesson that fits this job].`,
     used_evidence: line ? [line] : [],
     fix: hasNumber ? "(Mock) Start with the result, then explain how." : "(Mock) End with one number that shows it worked.",
+    fix_why: "(Mock) They can't tell how big it was.",
+    weak_quote: sentences.at(-1) || "",
+    strong_quote: sentences.find((x) => /\d/.test(x)) || sentences[0] || "",
     drill: hasNumber
       ? { focus: "standout", exercise: "(Mock) Add one sentence on what you'd do differently next time, and why." }
       : { focus: "specificity", exercise: "(Mock) Rewrite only your last two sentences so the result has a number and a time frame." },
@@ -139,7 +143,7 @@ export function mockFit({ resume, jd }) {
 export function mockReply(messages) {
   const last = messages[messages.length - 1].content;
   return {
-    reply: `(Mock) You asked: "${short(last, 120)}"\n\nThis is a pretend reply so you can try the page. Pick Claude or ChatGPT on the Setup page to get real coaching.`,
+    reply: `(Mock) You asked: "${short(last, 120)}"\n\nThis is a pretend reply so you can try the page. Pick Claude or ChatGPT at the top right to get real coaching.`,
     follow_ups: ["Can you make it shorter?", "What would a strong answer include?"],
   };
 }

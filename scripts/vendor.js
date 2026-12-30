@@ -8,5 +8,5 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "ui", "vendor");
 mkdirSync(out, { recursive: true });
-for (const f of ["gsap.min.js", "SplitText.min.js"]) copyFileSync(join(root, "node_modules", "gsap", "dist", f), join(out, f));
+for (const f of ["gsap.min.js"]) copyFileSync(join(root, "node_modules", "gsap", "dist", f), join(out, f));
 console.log("Copied GSAP into ui/vendor");

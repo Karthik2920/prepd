@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 const HOME = homedir();
-const COMMON_DIRS = [
+export const COMMON_DIRS = [
   path.join(HOME, ".local", "bin"),
   path.join(HOME, ".claude", "local"),
   path.join(HOME, ".npm-global", "bin"),
