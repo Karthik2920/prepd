@@ -26,7 +26,7 @@ export function matchStories(question, keywords, stories, limit = 2) {
   return (Array.isArray(stories) ? stories : [])
     .map((s) => {
       const tags = keywordsOf((s.tags || []).join(" "));
-      const words = keywordsOf(`${s.title} ${s.text}`);
+      const words = keywordsOf(`${s.title} ${s.text} ${(s.uses || []).join(" ")}`);
       const shared = [...want].filter((w) => words.has(w) || tags.has(w));
       const score = shared.length + [...want].filter((w) => tags.has(w)).length;
       return { id: s.id, title: s.title, score, shared: shared.slice(0, 4) };
@@ -34,4 +34,11 @@ export function matchStories(question, keywords, stories, limit = 2) {
     .filter((m) => m.shared.length >= 2)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
+}
+
+// Practising from memory: which steps came up in what you said? Word overlap in code, so it's instant.
+export function stepsCovered(steps, said) {
+  const heard = keywordsOf(said);
+  const enough = (s) => { const w = [...keywordsOf(s)]; return w.length > 0 && w.filter((x) => heard.has(x)).length / w.length >= 0.5; };
+  return (Array.isArray(steps) ? steps : []).slice(0, 5).map((s) => enough(s?.words) || enough(s?.quote));
 }

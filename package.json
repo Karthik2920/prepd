@@ -11,7 +11,8 @@
     "try": "node scripts/try-providers.js",
     "try:engine": "node scripts/try-engine.js",
     "app": "electron .",
-    "smoke": "PREPD_SMOKE=1 electron .",
+    "smoke": "PREPD_SMOKE=1 PREPD_PART=1 electron . & PREPD_SMOKE=1 PREPD_PART=2 electron . ; wait",
+    "smoke:flow": "PREPD_SMOKE=1 PREPD_FLOW=1 electron . & PREPD_SMOKE=1 PREPD_FLOW=2 electron . & PREPD_SMOKE=1 PREPD_FLOW=3 electron . ; wait",
     "try:voice": "node scripts/try-voice.js",
     "postinstall": "node scripts/vendor.js"
   },

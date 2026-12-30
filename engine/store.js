@@ -18,7 +18,7 @@ export const STORE_LIMITS = {
 const VERSION = 1;
 
 export function emptyStore() {
-  return { version: VERSION, resume: { text: "", fileName: "", detail: "" }, jobs: [], stories: [], activeJobId: "", provider: "" };
+  return { version: VERSION, resume: { text: "", fileName: "", detail: "" }, jobs: [], stories: [], activeJobId: "", provider: "", when: "" };
 }
 
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -52,6 +52,9 @@ function normalizeInterview(iv) {
     followUps: list(iv.followUps, 12).map((f) => (f && typeof f === "object" ? { question: str(f.question, 400), about: str(f.about, 400), answer: str(f.answer, STORE_LIMITS.message) } : null)),
     delivery: plain(list(iv.delivery, 12), 60_000) || [],
     times: list(iv.times, 12).map(num),
+    tries: plain(list(iv.tries, 12), 60_000) || [], // scores of each attempt at a question (never the audio)
+    panel: plain(iv.panel, 40_000),                // what the panel said, if you listened
+    asks: list(iv.asks, 3).map((q) => str(q, 300)).filter(Boolean), // questions to ask them
     finished: iv.finished === true,
   };
 }
@@ -63,6 +66,7 @@ function normalizeJob(j) {
     jd: str(j.jd, STORE_LIMITS.jd),
     source: j.source && typeof j.source === "object" ? { host: str(j.source.host, 200), url: str(j.source.url, 2000) } : null,
     createdAt: num(j.createdAt), updatedAt: num(j.updatedAt),
+    bridge: plain(j.bridge, 200_000),
     fit: plain(j.fit, 200_000), fitKey: str(j.fitKey, STORE_LIMITS.resume + STORE_LIMITS.jd + 10),
     interviews: list(j.interviews, STORE_LIMITS.interviews).map(normalizeInterview).filter(Boolean),
     // Notes from real interviews: what they asked, how it went.
@@ -83,10 +87,14 @@ export function normalize(raw) {
   out.jobs = list(s.jobs, STORE_LIMITS.jobs).map(normalizeJob).filter((j) => j && !seen.has(j.id) && seen.add(j.id));
   out.activeJobId = out.jobs.some((j) => j.id === s.activeJobId) ? s.activeJobId : (out.jobs.at(-1)?.id || "");
   out.provider = /^[a-z]{1,20}$/.test(s.provider || "") ? s.provider : "";
+  out.when = ["now", "tonight", "week"].includes(s.when) ? s.when : "";
   // The story bank belongs to the person, not to a job.
   out.stories = list(s.stories, STORY_LIMITS.stories).filter((x) => x && typeof x === "object").map((x) => ({
     id: id(x.id), title: str(x.title, STORY_LIMITS.title), text: str(x.text, STORY_LIMITS.text),
     tags: list(x.tags, STORY_LIMITS.tags).filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim().slice(0, STORY_LIMITS.tag)),
+    // A few words to remember it by, what it's good for, and the resume line it began from.
+    steps: list(x.steps, 5).filter((t) => t && typeof t === "object").map((t) => ({ words: str(t.words, 60), quote: str(t.quote, 200) })).filter((t) => t.words),
+    uses: list(x.uses, 3).map((u) => str(u, 40)).filter(Boolean), seed: str(x.seed, 300),
     createdAt: num(x.createdAt), updatedAt: num(x.updatedAt),
   }));
   return out;

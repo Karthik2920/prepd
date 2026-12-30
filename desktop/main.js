@@ -7,6 +7,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { detectProviders } from "../engine/ai.js";
 import { analyzeFit, generateQuestions, followUp, getFeedback, rewriteBullets, buildPitch, questionsToAsk, chat } from "../engine/coach.js";
+import { panel, surprise } from "../engine/room.js";
+import { bridgeMap, bridgeLesson, bridgeCheck } from "../engine/bridge.js";
 import { atsCheck } from "../engine/ats.js";
 import { SAMPLE_RESUME, SAMPLE_JD } from "../engine/sample.js";
 import { extractResumeText } from "../engine/extract/resume-file.js";
@@ -14,7 +16,8 @@ import { fetchJobPosting } from "../engine/extract/job-page.js";
 import { openJobPage, captureJobPage, closeJobPage, onJobPageChange } from "./job-browser.js";
 import { micAccess, prepareVoice, transcribeAudio, onVoiceChange, stopVoice } from "./voice.js";
 import { readStore, writeStore, deleteStore } from "../engine/store.js";
-import { matchStories } from "../engine/stories.js";
+import { matchStories, stepsCovered } from "../engine/stories.js";
+import { storyIdeas, shapeStory } from "../engine/tell.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(here, "..", "ui");
@@ -100,6 +103,14 @@ const API = {
   rewriteBullets,
   buildPitch,
   questionsToAsk,
+  panel,
+  surprise,
+  bridgeMap,
+  bridgeLesson,
+  bridgeCheck,
+  storyIdeas,
+  shapeStory,
+  stepsCovered: async ({ steps, said }) => ({ covered: stepsCovered(steps, said) }),
   // ATS keyword check: plain code, no AI.
   atsCheck: ({ resume, requirements }) => atsCheck(String(resume || ""), Array.isArray(requirements) ? requirements.slice(0, 20) : []),
   chat,
@@ -137,7 +148,7 @@ for (const [name, fn] of Object.entries(API)) {
 const SMOKE = process.env.PREPD_SMOKE === "1"; // automated check: see runSmokeTest below
 
 // In the automated check, a spoken WAV file (made with macOS's `say`) stands in for the microphone.
-const SMOKE_VOICE = SMOKE && process.platform === "darwin" ? path.join(tmpdir(), "prepd-smoke-voice.wav") : "";
+const SMOKE_VOICE = SMOKE && process.platform === "darwin" ? path.join(tmpdir(), `prepd-smoke-voice-${process.pid}.wav`) : "";
 if (SMOKE_VOICE) {
   const { execFileSync } = await import("node:child_process");
   execFileSync("say", ["-o", SMOKE_VOICE, "--data-format=LEI16@16000", "I designed REST APIs in Flask for the mobile team, and I wrote automated tests for every endpoint."]);
@@ -185,7 +196,8 @@ function createWindow() {
   });
 
   win.loadFile(path.join(UI_DIR, "index.html"));
-  if (SMOKE) runSmokeTest(win);
+  if (SMOKE && process.env.PREPD_FLOW) import("./smoke-flow.js").then((m) => m.runFlowTest(win, app, process.env.PREPD_FLOW));
+  else if (SMOKE) runSmokeTest(win);
   mainWindow = win;
   win.on("closed", () => closeJobPage());
   return win;
@@ -275,6 +287,9 @@ function runSmokeTest(win) {
       const staleShown = await js(`!document.querySelector("#fit-stale").hidden`);
       await js(`{ const r = document.querySelector("#resume"); r.value = r.value.replace(/ Extra$/, ""); r.dispatchEvent(new Event("input")); } 1`);
       console.log("SMOKE stale fit notice:", staleShown, "→ after undo:", await js(`!document.querySelector("#fit-stale").hidden`));
+      // PREPD_PART=1 runs the interview half and 2 the rest, so they can run side by side. Unset runs both.
+      const part = process.env.PREPD_PART || "";
+      if (part !== "2") {
       // Mock interview: 3 questions, answer one, skip one, answer one, then the summary.
       nativeTheme.themeSource = "light";
       await js(`document.querySelector("#to-interview").click(); 1`);
@@ -345,17 +360,18 @@ function runSmokeTest(win) {
       const pdf = path.join(tmpdir(), "prepd-smoke-report.pdf");
       console.log("SMOKE export:", await js(`document.querySelector("#iv-copy-status").textContent`), `${(await stat(pdf)).size} bytes, starts ${(await readBytes(pdf)).subarray(0, 5).toString()}`);
 
-      // Story bank: write a story; it should then show up in the hints of a question it fits.
-      await js(`document.querySelector("[data-go=stories]").click(); 1`);
-      await waitFor(() => js(`!document.querySelector("#page-stories").hidden`));
-      await js(`{ document.querySelector("#story-title").value = "Route matching service at Brightline";
-        document.querySelector("#story-text").value = "Situation: dispatchers scheduled delivery routes by hand.\\nTask: automate matching routes to drivers.\\nAction: I built a Python service that matched delivery routes to drivers and tested every endpoint.\\nResult: manual scheduling time fell 40%.";
-        document.querySelector("#story-tags").value = "python, impact";
-        document.querySelector("#story-save").click(); } 1`);
-      await waitFor(() => js(`document.querySelectorAll(".story-card").length === 1`));
-      console.log("SMOKE story saved:", await js(`document.querySelector(".story-card b").textContent + " | " + document.querySelector("#story-status").textContent`));
+      // Stories: tell one (typed here), answer one short question, and it should then fit a later question.
+      await js(`document.querySelector("#iv-take .story-rows .link").click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-story").hidden && document.querySelectorAll("#tell-body .starter").length === 3`));
+      await js(`document.querySelector("#tell-body .starter").click(); document.querySelector("#story-type").click();
+        document.querySelector("#story-text").value = "Dispatchers scheduled delivery routes by hand. I built a Python service that matched delivery routes to drivers and tested every endpoint."; document.querySelector("#story-done").click(); 1`);
+      await waitFor(() => js(`document.querySelector("#tell-title").textContent.includes("How did it end?")`));
+      await js(`document.querySelector("#story-type").click(); document.querySelector("#story-text").value = "Manual scheduling time fell 40%."; document.querySelector("#story-done").click(); 1`);
+      await waitFor(() => js(`document.querySelector("#tell-body .chain") !== null && document.querySelector(".tell-card") !== null`));
+      console.log("SMOKE story saved:", await js(`document.querySelector("#tell-title").textContent + " | " + document.querySelector("#tell-body .chain").textContent`));
       await shot("12a-stories");
-      await js(`document.querySelector("[data-go=interview]").click(); 1`);
+      await js(`[...document.querySelectorAll("#tell-actions .btn")].at(-1).click(); 1`);
+      await waitFor(() => js(`!document.querySelector("#iv-summary").hidden`));
       await new Promise((r) => setTimeout(r, 800));
 
       // A second, shorter session: the summary compares it with the first one.
@@ -372,16 +388,15 @@ function runSmokeTest(win) {
       await js(`document.querySelector("#iv-start").click(); 1`);
       await waitFor(() => js(`!document.querySelector("#iv-question").hidden && document.querySelector("#iv-kicker").textContent.startsWith("Question 1")`));
       await waitFor(() => js(`!document.querySelector("#iv-stories").hidden`));
-      console.log("SMOKE story hint:", await js(`document.querySelector("#iv-q").textContent.slice(0, 60) + " -> " + document.querySelector(".story-fit summary").textContent`));
+      console.log("SMOKE story hint:", await js(`document.querySelector("#iv-q").textContent.slice(0, 60) + " -> " + document.querySelector(".story-fit").textContent`));
       await js(`{ const a = document.querySelector("#iv-answer"); a.value = ${JSON.stringify(answer + " I owned the fix end to end, and support tickets about logins dropped by 35% within a week. I would add monitoring next time. ".repeat(2))}; a.dispatchEvent(new Event("input")); document.querySelector("#iv-right").click(); } 1`);
       await waitFor(() => js(`!document.querySelector("#iv-follow").hidden`));
       await js(`document.querySelector("#iv-left").click(); 1`); // skip the follow-up
       await waitFor(() => js(`!document.querySelector("#iv-feedback-view").hidden`));
-      // Save this answer as a story draft, check it, then come back to the interview.
-      await js(`document.querySelector("#iv-save-story").click(); 1`);
-      await waitFor(() => js(`!document.querySelector("#page-stories").hidden && document.querySelector("#story-text").value.length > 50`));
-      console.log("SMOKE story draft:", await js(`document.querySelector("#story-title").value + " | tags: " + document.querySelector("#story-tags").value`));
-      await js(`document.querySelector("[data-go=interview]").click(); 1`);
+      // Keep this answer as a story, with one tap and without leaving the interview.
+      await js(`document.querySelector(".keep button").click(); 1`);
+      await waitFor(() => js(`document.querySelector(".kept") !== null`));
+      console.log("SMOKE story kept:", await js(`document.querySelector(".kept").textContent + " | " + store.stories.length + " stories"`));
       await waitFor(() => js(`!document.querySelector("#iv-feedback-view").hidden`));
       for (let q = 2; q <= 3; q++) {
         await js(`document.querySelector("#iv-right").click(); 1`);
@@ -402,6 +417,15 @@ function runSmokeTest(win) {
       await shot("8b-interview-progress-dark");
       nativeTheme.themeSource = "light";
 
+      }
+      if (part === "1") { console.log("SMOKE part 1 done:", dir); await deleteStore(dataFile()); return app.exit(0); }
+      if (part === "2") { // this half needs one finished interview to look back on
+        await js(`(async () => { await saveNow(); const answer = "I fixed the login bug and wrote a test for it."; const q = { question: "Tell me about a bug you fixed.", kind: "behavioral", testing: "", jd_link: "", evidence: [], outline: [], keywords: [] };
+          const feedback = [await call("getFeedback", { resume: document.querySelector("#resume").value, jd: document.querySelector("#jd").value, question: q.question, answer, provider: "mock" })];
+          activeJob().interviews.push({ id: newId(), date: Date.now(), type: "mixed", count: 1, role: "", questions: [q], answers: [answer], feedback, followUps: [], delivery: [], times: [], finished: true }); await saveNow(); openInterview(); })().then(() => 1)`);
+        await waitFor(() => js(`!document.querySelector("#iv-setup").hidden && !document.querySelector("#page-interview").hidden`));
+        await new Promise((r) => setTimeout(r, 700));
+      }
       // More interview types and the company-style switch.
       await js(`document.querySelector("[data-ivtype=negotiation]").click(); 1`);
       console.log("SMOKE types:", await js(`document.querySelector("#iv-type-note").textContent + " | style switch: " + (document.querySelector("#iv-style-wrap").hidden ? "hidden" : document.querySelector("#iv-style-label").textContent)`));
@@ -419,21 +443,10 @@ function runSmokeTest(win) {
       await js(`document.querySelector(".debrief-row .btn").click(); 1`);
       await waitFor(() => js(`!document.querySelector("#iv-question").hidden`));
       console.log("SMOKE debrief:", await js(`document.querySelector(".debrief-row") ? "" : "row gone? "`), await js(`document.querySelector("#iv-kicker").textContent + " | " + document.querySelector("#iv-q").textContent`));
-      // Prep tools on the Stories page.
-      await js(`document.querySelector("[data-go=stories]").click(); 1`);
-      await waitFor(() => js(`!document.querySelector("#page-stories").hidden`));
-      await js(`document.querySelector("#kit-pitch").click(); 1`);
-      await waitFor(() => js(`document.querySelector("#story-title").value === "Tell me about yourself"`));
-      const pitch = await js(`document.querySelector("#story-text").value.slice(0, 70) + " | " + document.querySelector("#story-status").textContent.slice(0, 60)`);
-      await js(`document.querySelector("#kit-ask").click(); 1`);
-      await waitFor(() => js(`document.querySelector("#story-title").value.startsWith("Questions to ask")`));
-      console.log("SMOKE kit:", pitch, "||", await js(`document.querySelector("#story-title").value + ": " + document.querySelector("#story-text").value.split("\\n")[0].slice(0, 70)`));
-      await shot("12b-stories-kit-light");
-
       // Coach chat: starters, a starter click, a typed message (Enter), a follow-up chip, New chat.
       nativeTheme.themeSource = "light";
       await js(`document.querySelector("[data-go=chat]").click(); 1`);
-      await waitFor(() => js(`!document.querySelector("#page-chat").hidden && document.querySelectorAll(".starter").length === 4`));
+      await waitFor(() => js(`!document.querySelector("#page-chat").hidden && document.querySelectorAll(".starter").length === 3`));
       console.log("SMOKE chat starters:", await js(`[...document.querySelectorAll(".starter")].map(b => b.textContent).join(" | ")`));
       await shot("12-chat-start-light");
       await js(`document.querySelector(".starter").click(); 1`);
@@ -478,7 +491,7 @@ function runSmokeTest(win) {
       const pages = [
         ["setup", ["#go-interview", "#analyze", "#go-chat"]],
         ["interview", ["#iv-start", "#iv-debrief-open"]],
-        ["stories", ["#story-save", "#kit-pitch"]],
+        ["bridge", ["#bridge-view .page-foot .btn:last-child"]],
         ["chat", ["#chat-send", "#chat-speak"]],
         ["fit", ["#to-interview", "#fit-chat", "#edit"]],
       ];

@@ -99,6 +99,7 @@ export function mockFeedback({ resume, answer }) {
     gaps: [hasNumber ? "Explain the situation before the result." : "Add a measurable result."],
     improved_answer: `${line ? `In one of my roles, I did this: ${line}` : "[Pick a real example from your resume.]"} [Describe the situation and why it mattered.] My part was [what you were responsible for]. I [the specific steps you took]. As a result, [your result, e.g. time saved or users helped]. What I took from it was [one lesson that fits this job].`,
     used_evidence: line ? [line] : [],
+    fix: hasNumber ? "(Mock) Start with the result, then explain how." : "(Mock) End with one number that shows it worked.",
     drill: hasNumber
       ? { focus: "standout", exercise: "(Mock) Add one sentence on what you'd do differently next time, and why." }
       : { focus: "specificity", exercise: "(Mock) Rewrite only your last two sentences so the result has a number and a time frame." },

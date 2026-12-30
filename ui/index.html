@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <!-- Only our own files may load or run: no inline scripts, no remote code. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Prepd</title>
   <link rel="stylesheet" href="styles.css">
@@ -22,7 +22,7 @@
         <span class="thumb" aria-hidden="true"></span>
         <button type="button" data-go="setup" aria-current="page">Setup</button>
         <button type="button" data-go="interview" disabled title="Add your resume and the job first">Interview</button>
-        <button type="button" data-go="stories">Stories</button>
+        <button type="button" data-go="bridge" disabled title="Add your resume and the job first">Bridge</button>
         <button type="button" data-go="chat">Chat</button>
         <button type="button" data-go="fit" disabled title="Add your resume and the job first">Fit</button>
       </nav>
@@ -42,7 +42,7 @@
     <section class="page" id="page-setup" aria-labelledby="setup-title">
       <div class="page-head hero">
         <h1 id="setup-title" tabindex="-1">Get ready for <em id="setup-company">your next interview</em>.</h1>
-        <p class="lede">Add your resume and the job. Prepd builds every question from both.</p>
+        <p class="lede">Add your resume and the job. Then just talk.</p>
         <div class="jobs" id="jobs" role="group" aria-label="Your saved jobs" hidden></div>
       </div>
 
@@ -129,20 +129,34 @@
         </div>
       </div>
 
-      <div class="ai" id="ai">
-        <div class="ai-head"><h2>Practice with</h2><button type="button" class="link small-link" id="sample">Try it with a sample resume and job</button></div>
+      <div class="after" id="after" hidden>
+        <p><b>Had your interview?</b> Tell Prepd what they asked, and practise it for next time.</p>
+        <button type="button" class="btn ghost sm" id="after-open">Tell Prepd</button>
+      </div>
+
+      <details class="ai" id="ai">
+        <summary>Practice with <b id="ai-now"></b></summary>
         <div class="ai-row" id="ai-row" role="radiogroup" aria-label="AI model">
           <span class="sel-ring" id="sel-ring" aria-hidden="true"></span>
         </div>
         <p class="status" id="ai-status" role="status" aria-live="polite"></p>
-      </div>
+      </details>
 
       <div class="page-foot">
         <p class="also" id="also">
           <span id="ready-note"></span>
+          <button type="button" class="link inline" id="sample">Try a sample</button>
           <span id="also-links">Or <button type="button" class="link inline" id="go-chat">chat with the coach</button>, or <button type="button" class="link inline" id="analyze">check your fit</button></span>
         </p>
-        <button type="button" class="btn cta" id="go-interview" disabled>Start mock interview <span class="arrow" aria-hidden="true">→</span></button>
+        <div class="ctas start">
+          <div class="seg" role="group" aria-label="When is your interview?">
+            <span class="thumb" aria-hidden="true"></span>
+            <button type="button" data-when="now" aria-pressed="false">In minutes</button>
+            <button type="button" data-when="tonight" aria-pressed="true">Tomorrow</button>
+            <button type="button" data-when="week" aria-pressed="false">A week or more</button>
+          </div>
+          <button type="button" class="btn cta" id="go-interview" disabled>Start <span class="arrow" aria-hidden="true">→</span></button>
+        </div>
       </div>
       <p class="privacy"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>Your work is saved on this Mac. Text goes only to the AI you pick. <button type="button" class="link inline quiet" id="forget">Delete my saved data</button></p>
     </section>
@@ -192,6 +206,8 @@
 
       <div class="page-body tabs">
         <div role="tabpanel" id="fit-overview" aria-labelledby="tab-overview" class="tab overview">
+          <div class="panel lead"><p class="eyebrow">Bring these up</p><ol id="fit-lead"></ol></div>
+          <div class="panel lead weak"><p class="eyebrow">They may ask about this</p><p class="weak-what" id="fit-weak"></p><button type="button" class="btn sm" id="fit-weak-go">Practise it</button></div>
           <div class="band" id="fit-stats"></div>
           <div class="panel summary">
             <p class="eyebrow">Summary</p>
@@ -243,7 +259,7 @@
       <div class="iv" id="iv-setup">
         <div class="page-head">
           <p class="kicker">Mock interview</p>
-          <h1 tabindex="-1">Practice the real thing.<br><span class="soft">Questions built from your resume.</span></h1>
+          <h1 tabindex="-1">Choose your own practice.<br><span class="soft">Or press Start on Setup and just talk.</span></h1>
         </div>
         <div class="page-body setup-grid">
           <div class="panel">
@@ -307,6 +323,7 @@
           </div>
         </div>
         <div class="page-foot">
+          <button type="button" class="btn ghost" id="iv-stories-open">Your stories</button>
           <button type="button" class="link" id="iv-debrief-open">Had a real interview? Debrief it ›</button>
           <p class="status" id="iv-setup-status" role="status" aria-live="polite"></p>
           <div class="ctas"><button type="button" class="btn" id="iv-start">Start interview</button></div>
@@ -344,7 +361,7 @@
               <p class="follow-first"><span class="follow-tag">You said</span><span id="iv-first"></span></p>
               <p class="follow-q"><span class="follow-tag hot">Follow-up</span><span id="iv-follow-q"></span></p>
             </div>
-            <textarea id="iv-answer" maxlength="4000" placeholder="Type, or press Speak and answer out loud. For a story, try Situation → Task → Action → Result."></textarea>
+            <textarea id="iv-answer" maxlength="4000" placeholder="Press Speak and just talk. Or type here."></textarea>
             <p class="status" id="iv-status" role="status" aria-live="polite"></p>
             <div class="thinking" id="iv-thinking" hidden>
               <div class="orb" aria-hidden="true"></div>
@@ -358,18 +375,19 @@
               <button type="button" class="link small-link" id="iv-hints-toggle" aria-expanded="true" aria-controls="iv-hints-body">Hide hints</button>
             </div>
             <div class="hints-body" id="iv-hints-body">
-              <p class="dim small">Cues, not a script. Build your own sentences from them.</p>
               <ol class="outline" id="iv-outline"></ol>
-              <div id="iv-kw-wrap">
-                <p class="eyebrow">Words to use</p>
-                <div class="keywords" id="iv-keywords"></div>
-              </div>
+              <div class="help-start" id="iv-start-help" hidden></div>
               <div class="fit-stories" id="iv-stories" hidden>
-                <p class="eyebrow">Your stories that might fit</p>
+                <p class="eyebrow">Your story fits here</p>
                 <div id="iv-stories-list"></div>
               </div>
               <details class="more">
-                <summary>What they're testing</summary>
+                <summary>More help</summary>
+                <div id="iv-kw-wrap">
+                  <p class="eyebrow">Words to use</p>
+                  <div class="keywords" id="iv-keywords"></div>
+                </div>
+                <p class="eyebrow">What they're testing</p>
                 <p id="iv-testing"></p>
                 <div id="iv-jd-wrap">
                   <p class="eyebrow">From the job</p>
@@ -385,7 +403,8 @@
           </aside>
         </div>
 
-        <div class="page-body fb-grid" id="iv-feedback-view" hidden>
+        <div class="page-body fb-grid brief" id="iv-feedback-view" hidden>
+          <div class="panel fix" id="iv-fix"></div>
           <div class="fb-left">
             <div class="band scores" id="iv-scores"></div>
             <div class="panel notes" id="iv-notes"></div>
@@ -395,7 +414,7 @@
             <p class="dim small">Uses only your resume and your answer. Replace each <mark class="ph">highlighted part</mark> with your real details.</p>
             <p class="improved-text" id="iv-improved"></p>
             <p class="warn" id="iv-warn" hidden></p>
-            <button type="button" class="link small-link save-story" id="iv-save-story">Save this answer as a story ›</button>
+            <button type="button" class="link small-link save-story" id="iv-save-story">Keep this as a story</button>
             <div id="iv-delivery" hidden></div>
           </div>
         </div>
@@ -437,13 +456,77 @@
         </div>
       </div>
 
+      <!-- Your stories: pick one, talk, and get a few words to remember it by (flow.js) -->
+      <div class="iv" id="iv-story" hidden>
+        <div class="page-head">
+          <p class="kicker" id="tell-kicker"></p>
+          <h1 id="tell-title" tabindex="-1"></h1>
+        </div>
+        <div class="page-body tell-body">
+          <div id="tell-body"></div>
+          <div class="panel tell-talk" id="tell-talk" hidden>
+            <p class="take-big" id="tell-ask"></p>
+            <button type="button" class="btn cta" id="story-speak">Speak</button>
+            <div class="recorder" id="story-recorder" hidden>
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span class="rec-time" id="story-rec-time">0:00</span>
+              <canvas class="wave" id="story-wave" width="600" height="56" aria-hidden="true"></canvas>
+              <span class="rec-note" id="story-rec-note"></span>
+              <button type="button" class="btn sm stop" id="story-stop">Stop</button>
+            </div>
+            <button type="button" class="link small-link" id="story-type">I'd rather type</button>
+            <div class="tell-type" id="tell-type" hidden>
+              <textarea id="story-text" maxlength="4000" aria-label="Your story"></textarea>
+              <button type="button" class="btn sm" id="story-done">Done</button>
+            </div>
+          </div>
+          <p class="status" id="story-status" role="status" aria-live="polite"></p>
+          <div class="thinking" id="tell-thinking" hidden>
+            <div class="orb" aria-hidden="true"></div>
+            <p class="thinking-title"></p>
+            <p class="thinking-step" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="page-foot">
+          <button type="button" class="link" id="tell-left"></button>
+          <div class="ctas" id="tell-actions"></div>
+        </div>
+      </div>
+
+      <!-- The Room: what they said after you left -->
+      <div class="iv" id="iv-room" hidden>
+        <div class="page-head">
+          <p class="kicker">The Room · a practice simulation, not a prediction</p>
+          <h1 id="room-title" tabindex="-1"></h1>
+        </div>
+        <div class="page-body room-body">
+          <div class="seats" id="room-seats"></div>
+          <div class="panel room-end" id="room-end" hidden></div>
+          <ol class="talk" id="room-talk" aria-live="polite"></ol>
+          <div class="thinking" id="room-thinking" hidden>
+            <div class="orb" aria-hidden="true"></div>
+            <p class="thinking-title"></p>
+            <p class="thinking-step" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="page-foot">
+          <button type="button" class="link" id="room-back">‹ Back to your card</button>
+          <div class="ctas">
+            <p class="status" id="room-status" role="status" aria-live="polite"></p>
+            <button type="button" class="btn ghost" id="room-mute" aria-pressed="false">Mute voices</button>
+            <button type="button" class="btn" id="room-next"></button>
+          </div>
+        </div>
+      </div>
+
       <!-- Summary -->
       <div class="iv" id="iv-summary" hidden>
         <div class="page-head">
           <p class="kicker">Interview complete</p>
           <h1 id="iv-sum-title" tabindex="-1"></h1>
         </div>
-        <div class="page-body sum-grid">
+        <div class="page-body sum-grid brief" id="iv-sum-grid">
+          <div class="panel take" id="iv-take"></div>
           <div class="band" id="iv-sum-band"></div>
           <div class="panel sum-next">
             <p class="compare" id="iv-compare" hidden></p>
@@ -459,43 +542,23 @@
           <button type="button" class="link" id="iv-again">‹ Practice again</button>
           <div class="ctas">
             <p class="status" id="iv-copy-status" role="status" aria-live="polite"></p>
+            <button type="button" class="link" id="iv-more">See all scores</button>
             <button type="button" class="btn ghost" id="iv-export">Save report…</button>
-            <button type="button" class="btn" id="iv-copy">Copy report</button>
+            <button type="button" class="btn ghost" id="iv-copy">Copy report</button>
+            <button type="button" class="btn" id="iv-room-open">Hear what they said</button>
           </div>
         </div>
       </div>
     </section>
-    <!-- ================= Story bank ================= -->
-    <section class="page" id="page-stories" aria-labelledby="stories-title" hidden>
-      <div class="page-head head-row">
-        <div>
-          <p class="kicker">Story bank</p>
-          <h1 id="stories-title" tabindex="-1">Your best stories.<br><span class="soft">Write them once, use them everywhere.</span></h1>
-        </div>
-        <div class="kit">
-          <button type="button" class="btn ghost sm" id="kit-pitch">Build my “Tell me about yourself”</button>
-          <button type="button" class="btn ghost sm" id="kit-ask">Questions to ask them</button>
-          <button type="button" class="btn ghost sm" id="story-new">+ New story</button>
-        </div>
-      </div>
-      <div class="page-body stories-grid">
-        <div class="panel story-list" id="story-list" aria-label="Your stories"></div>
-        <form class="panel story-edit" id="story-edit" autocomplete="off">
-          <label class="field-label" for="story-title">Title</label>
-          <input id="story-title" maxlength="120" placeholder="e.g. Fixing the login bug at Brightline">
-          <label class="field-label" for="story-text">The story</label>
-          <textarea id="story-text" maxlength="4000" placeholder="Situation: where you were and what was going on&#10;Task: what you had to do&#10;Action: the steps you took yourself&#10;Result: what changed, with a number if you have one"></textarea>
-          <label class="field-label" for="story-tags">Tags <span class="dim small">what it shows, e.g. ownership, debugging, teamwork</span></label>
-          <input id="story-tags" maxlength="200" placeholder="ownership, debugging">
-          <div class="story-actions">
-            <button type="button" class="link quiet" id="story-delete" hidden>Delete story</button>
-            <p class="status" id="story-status" role="status" aria-live="polite"></p>
-            <button type="submit" class="btn" id="story-save">Save story</button>
-          </div>
-        </form>
+    <!-- ================= Bridge: from "I don't know this job" to ready ================= -->
+    <section class="page" id="page-bridge" aria-label="Bridge" hidden>
+      <div class="iv" id="bridge-view"></div>
+      <div class="thinking" id="bridge-thinking" hidden>
+        <div class="orb" aria-hidden="true"></div>
+        <p class="thinking-title"></p>
+        <p class="thinking-step" aria-live="polite"></p>
       </div>
     </section>
-
     <!-- ================= Page 5: Coach chat ================= -->
     <section class="page" id="page-chat" aria-labelledby="chat-title" hidden>
       <div class="page-head chat-head">
@@ -505,7 +568,7 @@
 
       <div class="page-body chat-body">
         <div class="chat-log" id="chat-log" role="log" aria-label="Conversation" aria-live="polite">
-          <div class="starters" id="chat-starters"></div>
+          <div class="starters three" id="chat-starters"></div>
         </div>
 
         <form class="composer" id="chat-form" autocomplete="off">
@@ -542,5 +605,6 @@
   <script src="glow.js"></script>
   <script src="motion.js"></script>
   <script src="app.js"></script>
+  <script src="flow.js"></script>
 </body>
 </html>

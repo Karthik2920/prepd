@@ -148,6 +148,7 @@ export async function getFeedback({ resume, jd, question, answer, followUp: prob
     verdict: out.verdict.trim(),
     strengths: tidy(out.strengths, 3),
     gaps: tidy(out.gaps, 3),
+    fix: String(out.fix || "").trim().slice(0, 160) || tidy(out.gaps, 1)[0] || out.drill.exercise.trim().slice(0, 160), // the one thing shown first
     improved_answer: improved,
     placeholders: placeholdersIn(improved),
     used_evidence: groundedOnly(out.used_evidence, resume, said),

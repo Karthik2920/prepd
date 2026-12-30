@@ -99,11 +99,11 @@ function transition(change) {
   t.ready.catch(() => {});
   return t.finished.catch(() => {});
 }
-const ORDER = ["setup", "interview", "stories", "chat", "fit"];
+const ORDER = ["setup", "interview", "bridge", "chat", "fit"];
 
 function go(page, after) {
   const from = state.page;
-  if (page !== from) { cancelRecording(); stopSpeaking(); } // nothing keeps running on a page you left
+  if (page !== from) { cancelRecording(); stopSpeaking(); room.stop(); } // nothing keeps running on a page you left
   const swap = () => {
     state.page = page;
     for (const p of $$(".page")) p.hidden = p.id !== `page-${page}`;
@@ -114,7 +114,7 @@ function go(page, after) {
     $("#main").scrollTop = 0;
     placeThumbs();
     focusHeading(`#page-${page}`); // screen readers announce the new page
-    if (page === "setup") requestAnimationFrame(placeRing);
+    if (page === "setup") { update(); requestAnimationFrame(placeRing); }
     if (after) after();
     window.motion?.page(page);
   };
@@ -199,6 +199,8 @@ function providerChanged() {
   const label = $("#provider").selectedOptions[0]?.textContent || "No AI";
   $("#model-name").textContent = id === "mock" ? "Practice mode" : id ? label : "Pick an AI";
   $("#model-dot").classList.toggle("ready", Boolean(id));
+  $("#ai-now").textContent = $("#model-name").textContent;
+  if (!id || id === "mock") $("#ai").open = true; // nothing real picked yet: show the choices
   $$(".ai-opt").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ai === id)));
   $$(".ai-mock").forEach((b) => b.classList.toggle("on", id === "mock"));
   placeRing();
@@ -367,7 +369,7 @@ async function useJob() {
 }
 
 // ---------- page 4: mock interview ----------
-const iv = { type: "mixed", count: 5, level: "entry", questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], probe: true, stage: "answer", hideHints: false, sessionId: "", date: 0, finished: false };
+const iv = { type: "mixed", count: 5, level: "entry", questions: [], role: "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], tries: [], clips: [], panel: null, pending: null, plan: "", retry: false, returnRoom: false, probe: true, stage: "answer", hideHints: false, sessionId: "", date: 0, finished: false };
 const RUBRIC = [
   ["relevance", "Answers the question"],
   ["structure", "Structure (STAR)"],
@@ -395,7 +397,9 @@ const FEEDBACK_STEPS = ["Checking it answers the question", "Looking for Situati
 function ivShow(view, dir = "forward", change) {
   const swap = () => {
     if (change) change();
-    for (const v of ["setup", "question", "summary", "debrief"]) $(`#iv-${v}`).hidden = v !== view;
+    stopSpeaking();
+    room.stop();
+    for (const v of ["setup", "question", "summary", "debrief", "room", "story"]) $(`#iv-${v}`).hidden = v !== view;
     $("#main").scrollTop = 0;
     placeThumbs();
     focusHeading("#page-interview");
@@ -434,7 +438,7 @@ async function startInterview() {
     const companyStyle = $("#iv-style").checked ? companyOf(jd) : "";
     const out = await call("generateQuestions", { resume, jd, type: iv.type, count: iv.count, level: iv.level, companyStyle, provider });
     if (!out.input_ok) return setStatus("#iv-setup-status", out.input_problem, true);
-    Object.assign(iv, { questions: out.questions, role: out.role_title, i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], sessionId: newId(), date: Date.now(), finished: false });
+    freshSession({ questions: out.questions, role: out.role_title });
     saveSoon();
     stop();
     ivShow("question", "forward", renderQuestion);
@@ -454,7 +458,7 @@ function renderQuestion() {
   const q = iv.questions[iv.i];
   const last = iv.i === iv.questions.length - 1;
   renderProgress();
-  $("#iv-kicker").textContent = `Question ${iv.i + 1} of ${iv.questions.length} · ${q.kind === "technical" ? "Technical" : "Behavioral"}`;
+  $("#iv-kicker").textContent = kickerText(q);
   $("#iv-q").textContent = q.question;
   $("#iv-testing").textContent = q.testing;
   $("#iv-jd").textContent = q.jd_link;
@@ -462,7 +466,8 @@ function renderQuestion() {
   $("#iv-evidence").replaceChildren(...q.evidence.map((e) => el("li", "", e)));
   $("#iv-ev-wrap").hidden = !q.evidence.length;
   // Hints: cues to build your own answer, and words from the job to work in.
-  $("#iv-outline").replaceChildren(...(q.outline || []).map((o, n) => {
+  iv.peek = false;
+  $("#iv-outline").replaceChildren(...(q.surprise ? [{ label: "Clue", cue: q.clue || "" }] : q.outline || []).map((o, n) => {
     const li = el("li", "cascade");
     li.style.setProperty("--i", String(n));
     li.append(el("b", "", o.label), el("span", "", o.cue));
@@ -477,20 +482,22 @@ function renderQuestion() {
   $("#iv-follow").hidden = true;
   $("#iv-answer-label").textContent = "Your answer";
   $("#iv-aim").textContent = "aim for 150–300";
-  $("#iv-answer").placeholder = "Type, or press Speak and answer out loud. For a story, try Situation → Task → Action → Result.";
-  $("#iv-answer").value = iv.answers[iv.i] || "";
+  $("#iv-answer").placeholder = "Press Speak and just talk. Or type here.";
+  $("#iv-answer").value = iv.retry ? "" : iv.answers[iv.i] || ""; // a retry starts from a clean page
+  iv.clips[iv.i] = [];
   iv.times[iv.i] = 0;
   startTimer();
   setStatus("#iv-status", "");
   $("#iv-answer-view").hidden = false;
   $("#iv-feedback-view").hidden = true;
-  $("#iv-left").textContent = last ? "Skip and finish ›" : "Skip this question ›";
+  $("#iv-left").textContent = last && !iv.pending && !surpriseDue() ? "Skip and finish ›" : "Skip this question ›";
   $("#iv-right").textContent = "Get feedback";
   $("#iv-right").dataset.action = "submit";
   $("#iv-left").dataset.action = "skip";
   updateWords();
   showFittingStories(q);
-  if ($("#iv-read").checked) setTimeout(() => speakQuestion(q.question), 350); // after the page settles
+  showStartHelp(q);
+  if (iv.plan || $("#iv-read").checked) setTimeout(() => { if (iv.questions[iv.i] === q && iv.stage === "answer" && !rec.stream) speakQuestion(q.question); }, 350); // after the page settles
   play($("#iv-answer-view"));
 }
 
@@ -592,7 +599,7 @@ async function submitAnswer() {
   if (iv.stage === "answer") {
     iv.answers[iv.i] = typed;
     iv.followUps[iv.i] = null;
-    if (iv.probe) {
+    if (iv.probe && iv.plan !== "now" && !iv.retry) {
       const stop = think(provider === "mock" ? "The interviewer is listening" : `${label} is listening`, "", "#iv-thinking", ["Reading your answer", "Deciding what to ask next"]);
       try {
         const fu = await call("followUp", { ...ctx, answer: typed });
@@ -648,6 +655,7 @@ async function giveFeedback(ctx, label) {
   try {
     const fb = await call("getFeedback", { ...ctx, answer, followUp: fu?.answer ? fu.question : "", followAnswer: fu?.answer || "" });
     iv.feedback[iv.i] = fb;
+    recordTry(fb);
     saveSoon();
     stop();
     const reveal = () => { renderFeedback(fb); $("#iv-answer-view").hidden = true; $("#iv-feedback-view").hidden = false; window.motion?.page("interview", $("#iv-feedback-view")); window.motion?.flare(); };
@@ -762,18 +770,22 @@ function renderFeedback(fb) {
     ? `Check ${fb.unverified_numbers.length === 1 ? "this number" : "these numbers"}: ${fb.unverified_numbers.join(", ")}. ${fb.unverified_numbers.length === 1 ? "It isn't" : "They aren't"} in your resume or your answer, so only say ${fb.unverified_numbers.length === 1 ? "it" : "them"} if ${fb.unverified_numbers.length === 1 ? "it's" : "they're"} true.`
     : "";
 
-  $("#iv-left").textContent = "‹ Try again";
-  $("#iv-left").dataset.action = "retry";
-  $("#iv-right").textContent = last ? "See summary" : "Next question";
+  renderFix(fb);
+  setBrief(true);
+  $("#iv-right").textContent = iv.returnRoom ? "Leave the room again" : iv.tellNext && iv.i === 0 ? "Next: tell one story" : last && !iv.pending ? (surpriseDue() ? "One surprise question" : "Finish") : "Next question";
   $("#iv-right").dataset.action = "next";
   $("#iv-right").disabled = false;
   requestAnimationFrame(() => $$("#iv-scores [data-count]").forEach(countUp));
 }
 
-function nextQuestion() {
+async function nextQuestion() {
   cancelRecording();
   stopSpeaking();
   stopTimer();
+  iv.retry = false;
+  if (iv.returnRoom) return openRoom(iv.i + 1);
+  if (iv.tellNext && iv.i === 0) { iv.tellNext = false; return tell.open(tell.toNextQuestion); }
+  if (iv.i === iv.questions.length - 1 && !(await moreQuestions())) return;
   if (iv.i < iv.questions.length - 1) {
     ivShow("question", "forward", () => { iv.i++; renderQuestion(); });
   } else {
@@ -788,12 +800,7 @@ function ivLeft() {
     giveFeedback({ resume: $("#resume").value, jd: $("#jd").value, question: iv.questions[iv.i].question, level: iv.level, type: iv.type, provider: $("#provider").value }, $("#provider").selectedOptions[0]?.textContent || "the AI");
     return;
   }
-  if (action === "retry") {
-    iv.delivery[iv.i] = []; // a fresh attempt is measured fresh
-    const back = () => { $("#iv-feedback-view").hidden = true; $("#iv-answer-view").hidden = false; renderQuestion(); };
-    transition(back);
-    return;
-  }
+  if (action === "details") return setBrief(!$("#iv-feedback-view").classList.contains("brief"));
   iv.feedback[iv.i] = null; // skipped
   iv.answers[iv.i] = iv.answers[iv.i] || "";
   nextQuestion();
@@ -806,10 +813,13 @@ function ivRight() {
 
 // ---------- hints: show or hide ----------
 function applyHints() {
-  $("#iv-hints-body").hidden = iv.hideHints;
-  $("#iv-hints-off").hidden = !iv.hideHints;
-  $("#iv-hints-toggle").textContent = iv.hideHints ? "Show hints" : "Hide hints";
-  $("#iv-hints-toggle").setAttribute("aria-expanded", String(!iv.hideHints));
+  const surprise = iv.questions[iv.i]?.surprise;
+  const hide = surprise ? !iv.peek : iv.hideHints; // a surprise starts without help
+  $("#iv-hints-body").hidden = hide;
+  $("#iv-hints-off").hidden = !hide;
+  $("#iv-hints-off").textContent = surprise ? "Take a breath. Which of your stories could fit?" : "Hints are hidden. Answer from memory, like the real thing.";
+  $("#iv-hints-toggle").textContent = hide ? (surprise ? "I'm stuck" : "Show hints") : "Hide hints";
+  $("#iv-hints-toggle").setAttribute("aria-expanded", String(!hide));
 }
 
 // ---------- voice answers (shared by the interview and the chat) ----------
@@ -821,7 +831,9 @@ const MAX_REC_SECONDS = 5 * 60;
 const VOICE_UI = {
   iv: { speak: "#iv-speak", box: "#iv-recorder", time: "#iv-rec-time", wave: "#iv-wave", note: "#iv-rec-note", stop: "#iv-stop", area: "#iv-answer", status: "#iv-status",
     done: (n, d) => `Added ${n} words from your voice${d && d.pace !== "unknown" ? ` · ${d.wpm} words a minute${d.fillerCount ? ` · ${d.fillerCount} filler ${d.fillerCount === 1 ? "word" : "words"}` : ""}` : ""}. Edit anything before getting feedback.`,
-    record: (d) => { if (d) (iv.delivery[iv.i] ||= []).push(d); }, after: () => updateWords() },
+    record: (d) => { if (d) (iv.delivery[iv.i] ||= []).push(d); }, audio: (a) => (iv.clips[iv.i] ||= []).push(a), after: () => updateWords() },
+  story: { speak: "#story-speak", box: "#story-recorder", time: "#story-rec-time", wave: "#story-wave", note: "#story-rec-note", stop: "#story-stop", area: "#story-text", status: "#story-status",
+    done: () => "", record: () => {}, audio: (x) => { tell.audio = x; }, after: () => tell.heard() },
   chat: { speak: "#chat-speak", box: "#chat-recorder", time: "#chat-rec-time", wave: "#chat-wave", note: "#chat-rec-note", stop: "#chat-stop", area: "#chat-input", status: "#chat-status",
     done: () => "Check the text, then press Send.", record: () => {}, after: () => chatInputChanged() },
 };
@@ -953,6 +965,7 @@ async function stopRecording() {
   try {
     const { text, delivery } = await call("transcribe", { audio });
     ui.record(delivery);
+    ui.audio?.(audio);
     const area = $(ui.area);
     area.value = area.value.trim() ? `${area.value.trim()} ${text}` : text;
     setStatus(ui.status, ui.done(text.split(/\s+/).filter(Boolean).length, delivery));
@@ -1001,9 +1014,9 @@ function renderSummary() {
   if (!sum.done.length) {
     title.replaceChildren(document.createTextNode("No answers yet."), el("br"), el("span", "soft", "Answer at least one question to get a summary."));
   } else {
-    const big = el("span", "", sum.overall.toFixed(1));
-    Object.assign(big.dataset, { count: String(sum.overall), decimals: "1" });
-    title.replaceChildren(big, document.createTextNode(" out of 5."), el("br"), el("span", "soft", `Next: ${WORK_ON[sum.weakest.key]}.`));
+    // The card comes first; the overall score is one click away, in "See all scores".
+    const n = sum.done.length;
+    title.replaceChildren(document.createTextNode("Take this in with you."), el("br"), el("span", "soft", `${n} ${n === 1 ? "answer" : "answers"} practised out of ${iv.questions.length}.`));
   }
 
   // Band: the ring for the overall score, bars for each rubric.
@@ -1033,6 +1046,7 @@ function renderSummary() {
   }));
   play($("#iv-sum-list").parentElement);
   compareWithLast();
+  renderTake(sum);
   window.motion?.flare();
   requestAnimationFrame(() => $$("#iv-summary [data-count]").forEach(countUp));
 }
@@ -1094,34 +1108,17 @@ function openInterview() {
 const chat = { messages: [], busy: false, sessionId: "", date: 0 };
 const shorten = (s, n = 64) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")}…` : s);
 
-// Starter questions: from your fit gaps and interview first, then general ones.
+// Three quick ways in. Anything else, just ask.
 function chatStarters() {
-  const hasResume = Boolean($("#resume").value.trim());
-  const hasJob = Boolean($("#jd").value.trim());
-  const list = [];
-  if (state.fit) {
-    const weight = (r) => (r.importance === "must_have" ? 0 : 2) + (r.status === "missing" ? 0 : 1);
-    for (const r of state.fit.requirements.filter((x) => x.status !== "met").sort((a, b) => weight(a) - weight(b)).slice(0, 2)) {
-      list.push(["From your fit", r.status === "missing"
-        ? `How do I handle “${shorten(r.requirement)}” when it isn't on my resume?`
-        : `How can I show more “${shorten(r.requirement)}”?`]);
-    }
-  }
-  const answered = iv.questions.map((q, n) => ({ q, fb: iv.feedback[n] })).filter((x) => x.fb).sort((a, b) => a.fb.average - b.fb.average)[0];
-  if (answered) list.push(["From your interview", `Help me improve my answer to: “${shorten(answered.q.question, 90)}”`]);
-  const general = hasResume && hasJob
-    ? ["Help me write my “Tell me about yourself” for this role.", "What will they most likely ask me?", "What should I ask the interviewer at the end?", "Explain the hardest part of this job in simple words."]
-    : ["How do I answer “Tell me about yourself”?", "What is the STAR method, with an example?", "How do I explain a gap in my resume?", "What should I ask the interviewer at the end?"];
-  for (const g of general) if (list.length < 4) list.push(["Get started", g]);
-  return list;
+  return QUICK.map(([tag, note, ask]) => [tag, note, ask()]);
 }
 
 function renderStarters() {
-  $("#chat-starters").replaceChildren(...chatStarters().map(([tag, text], n) => {
+  $("#chat-starters").replaceChildren(...chatStarters().map(([tag, note, text], n) => {
     const b = el("button", "starter cascade");
     b.type = "button";
     b.style.setProperty("--i", String(n));
-    b.append(el("small", "", tag), document.createTextNode(text));
+    b.append(el("b", "", tag), el("span", "", note));
     b.addEventListener("click", () => sendChat(text));
     return b;
   }));
@@ -1323,9 +1320,9 @@ function capture() {
     store.activeJobId = job.id;
   }
   if (!job) return;
-  Object.assign(job, { jd, title: firstLine(jd), company: companyOf(jd), source: state.jobSource || null, updatedAt: Date.now(), fit: state.fit, fitKey: state.fitKey });
+  Object.assign(job, { jd, title: firstLine(jd), company: companyOf(jd), source: state.jobSource || null, updatedAt: Date.now(), fit: state.fit, fitKey: state.fitKey, bridge: bridge.data });
   if (iv.questions.length && iv.sessionId) {
-    const record = { id: iv.sessionId, date: iv.date, type: iv.type, count: iv.questions.length, role: iv.role, questions: iv.questions, answers: iv.answers, feedback: iv.feedback, followUps: iv.followUps, delivery: iv.delivery, times: iv.times, finished: Boolean(iv.finished) };
+    const record = { id: iv.sessionId, date: iv.date, type: iv.type, count: iv.questions.length, role: iv.role, questions: iv.questions, answers: iv.answers, feedback: iv.feedback, followUps: iv.followUps, delivery: iv.delivery, times: iv.times, tries: iv.tries.map((t) => (t || []).map(({ url, ...x }) => x)), panel: iv.panel, asks: iv.asks, finished: Boolean(iv.finished) };
     const at = job.interviews.findIndex((x) => x.id === iv.sessionId);
     if (at >= 0) job.interviews[at] = record; else job.interviews.push(record);
   }
@@ -1358,6 +1355,7 @@ async function loadSaved() {
     }
   }
   if (store.provider) pickProvider(store.provider);
+  if (store.when) setWhen(store.when);
   showJob(activeJob());
   renderJobs();
 }
@@ -1376,9 +1374,12 @@ function showJob(job) {
   state.fit = job?.fit || null;
   state.fitKey = job?.fitKey || "";
   if (state.fit) { renderFit(); fitView("result"); } else fitView("empty");
+  // Bridge
+  bridge.load(job?.bridge);
   // Interview: back to its setup, with this job's history
-  Object.assign(iv, { questions: [], answers: [], feedback: [], i: 0, role: "", sessionId: "", date: 0, finished: false });
-  $("#iv-setup").hidden = false; $("#iv-question").hidden = true; $("#iv-summary").hidden = true;
+  freshSession({ questions: [], sessionId: "", date: 0 });
+  for (const v of ["question", "summary", "debrief", "room", "story"]) $(`#iv-${v}`).hidden = true;
+  $("#iv-setup").hidden = false;
   renderHistory();
   // Chat: the most recent conversation for this job
   const last = job?.chats.at(-1);
@@ -1557,7 +1558,7 @@ function renderHistory() {
     const when = new Date(x.date || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     b.append(el("span", "hist-date", when), el("span", "hist-what", `${x.type[0]?.toUpperCase() || ""}${x.type.slice(1)} · ${scores.length} of ${x.questions.length} answered`), el("span", "score-chip", avg.toFixed(1)));
     b.addEventListener("click", () => {
-      Object.assign(iv, { questions: x.questions, answers: x.answers, feedback: x.feedback, followUps: x.followUps || [], delivery: x.delivery || [], times: x.times || [], role: x.role, type: x.type, i: x.questions.length - 1, sessionId: x.id, date: x.date, finished: true });
+      Object.assign(iv, { questions: x.questions, answers: x.answers, feedback: x.feedback, followUps: x.followUps || [], delivery: x.delivery || [], times: x.times || [], tries: x.tries || [], clips: [], panel: x.panel || null, asks: x.asks || [], live: false, tellNext: false, kept: [], pending: null, plan: "", retry: false, returnRoom: false, role: x.role, type: x.type, i: x.questions.length - 1, sessionId: x.id, date: x.date, finished: true });
       ivShow("summary", "forward", renderSummary);
     });
     return b;
@@ -1565,95 +1566,7 @@ function renderHistory() {
 }
 
 // ---------- story bank ----------
-let editingStory = "";
 const storyList = () => store?.stories || [];
-
-function renderStories() {
-  const list = $("#story-list");
-  const stories = storyList().slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  if (!stories.length) {
-    list.replaceChildren(el("p", "story-hint", "No stories yet. Most interviews draw on 6–8 good stories: a hard problem, a conflict, a failure, a win, leading something, learning fast. Write one on the right, or save a strong answer from a mock interview."));
-    return;
-  }
-  list.replaceChildren(...stories.map((st, n) => {
-    const b = el("button", `story-card cascade${st.id === editingStory ? " on" : ""}`);
-    b.type = "button";
-    b.style.setProperty("--i", String(n));
-    b.append(el("b", "", st.title || "Untitled story"), el("span", "", st.text.split("\n").find((l) => l.trim()) || ""));
-    if (st.tags.length) { const t = el("span", "story-tags"); for (const tag of st.tags) t.append(el("i", "", tag)); b.append(t); }
-    b.addEventListener("click", () => editStory(st.id));
-    return b;
-  }));
-  play(list);
-}
-
-function editStory(id, prefill) {
-  editingStory = id || "";
-  const st = storyList().find((x) => x.id === id) || prefill || { title: "", text: "", tags: [] };
-  $("#story-title").value = st.title;
-  $("#story-text").value = st.text;
-  $("#story-tags").value = (st.tags || []).join(", ");
-  $("#story-delete").hidden = !id;
-  setStatus("#story-status", "");
-  renderStories();
-  $(id || prefill ? "#story-text" : "#story-title").focus();
-}
-
-async function saveStory(event) {
-  event.preventDefault();
-  const title = $("#story-title").value.trim();
-  const text = $("#story-text").value.trim();
-  if (!title || !text) return setStatus("#story-status", "Give the story a title and write it out.", true);
-  const tags = $("#story-tags").value.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 8);
-  const now = Date.now();
-  let st = storyList().find((x) => x.id === editingStory);
-  if (!st) { st = { id: newId(), createdAt: now }; store.stories.push(st); editingStory = st.id; }
-  Object.assign(st, { title, text, tags, updatedAt: now });
-  await saveNow();
-  $("#story-delete").hidden = false;
-  setStatus("#story-status", "Saved. It will show up in interview hints when a question fits.");
-  renderStories();
-}
-
-async function deleteStory() {
-  const st = storyList().find((x) => x.id === editingStory);
-  if (!st || !confirm(`Delete “${st.title}”?`)) return;
-  store.stories = storyList().filter((x) => x.id !== st.id);
-  await saveNow();
-  editStory("");
-}
-
-function openStories(prefill) {
-  go("stories", () => { if (prefill) editStory("", prefill); else renderStories(); });
-}
-
-// From a feedback screen: this answer (and the reply to its follow-up) becomes a story draft.
-function saveAnswerAsStory() {
-  const q = iv.questions[iv.i];
-  const fu = iv.followUps[iv.i];
-  const text = [iv.answers[iv.i], fu?.answer].filter(Boolean).join("\n\n");
-  const title = text.split(/\s+/).slice(0, 7).join(" ").replace(/[.,;:]$/, "");
-  openStories({ title, text, tags: (q.keywords || []).slice(0, 3) });
-}
-
-// In the interview hints: the saved stories that fit this question.
-async function showFittingStories(q) {
-  const box = $("#iv-stories");
-  box.hidden = true;
-  if (!storyList().length) return;
-  let matches = [];
-  try { matches = await call("matchStories", { question: q.question, keywords: q.keywords || [], stories: storyList() }); } catch { return; }
-  if (iv.questions[iv.i] !== q) return; // moved on meanwhile
-  $("#iv-stories-list").replaceChildren(...matches.map((m) => {
-    const st = storyList().find((x) => x.id === m.id);
-    const d = el("details", "story-fit");
-    const sum = el("summary");
-    sum.append(el("b", "", m.title), el("small", "", `matches ${m.shared.join(", ")}`));
-    d.append(sum, el("p", "", st?.text || ""));
-    return d;
-  }));
-  box.hidden = matches.length === 0;
-}
 
 // ---------- debrief after a real interview ----------
 const debrief = { outcome: "mixed" };
@@ -1700,43 +1613,11 @@ function renderDebriefs() {
 // The questions they really asked become a practice session (no AI needed to write them).
 function practiseDebrief(d) {
   const questions = d.questions.map((q) => ({ question: q, kind: /design|implement|code|algorithm|system|architecture|sql|api/i.test(q) ? "technical" : "behavioral", testing: "A question from your real interview.", jd_link: "", evidence: [], outline: [], keywords: [] }));
-  Object.assign(iv, { questions, role: activeJob()?.title || "", i: 0, answers: [], feedback: [], followUps: [], delivery: [], times: [], sessionId: newId(), date: Date.now(), finished: false, type: "mixed" });
+  freshSession({ questions, role: activeJob()?.title || "", type: "mixed" });
   saveSoon();
   ivShow("question", "forward", renderQuestion);
 }
 
-// ---------- prep tools on the Stories page ----------
-async function runKit(which) {
-  const button = $(which === "pitch" ? "#kit-pitch" : "#kit-ask");
-  const resume = $("#resume").value, jd = $("#jd").value;
-  if (!jd.trim() || (which === "pitch" && !resume.trim())) return setStatus("#story-status", "Add your resume and the job on Setup first.", true);
-  const label = button.textContent;
-  button.disabled = true;
-  button.replaceChildren(el("span", "spin"), document.createTextNode("Writing…"));
-  setStatus("#story-status", "");
-  window.motion?.thinking(true);
-  try {
-    const provider = $("#provider").value;
-    if (which === "pitch") {
-      const out = await call("buildPitch", { resume, jd, provider });
-      editStory("", { title: "Tell me about yourself", text: out.pitch, tags: ["pitch"] });
-      const warn = out.unverified_numbers.length ? ` Check ${out.unverified_numbers.join(", ")}: not in your resume.` : "";
-      setStatus("#story-status", `A draft from your resume: fill in the [bracketed] parts, read it aloud (aim for 60–90 seconds), then save.${warn}`, Boolean(warn));
-    } else {
-      const out = await call("questionsToAsk", { jd, provider });
-      const company = companyOf(jd);
-      const text = out.questions.map((q, n) => `${n + 1}. ${q.question}\n   (Shows: ${q.why})`).join("\n");
-      editStory("", { title: `Questions to ask${company ? ` ${company}` : " them"}`, text, tags: ["ask them"] });
-      setStatus("#story-status", out.questions.length ? "Pick two or three that you genuinely want to know. Save them to keep them." : "No questions passed the check this time. Try again.");
-    }
-  } catch (err) {
-    setStatus("#story-status", err.message, true);
-  } finally {
-    window.motion?.thinking(false);
-    button.disabled = false;
-    button.textContent = label;
-  }
-}
 
 // ---------- shared ----------
 function update() {
@@ -1746,11 +1627,12 @@ function update() {
   const hasJob = Boolean($("#jd").value.trim());
   // Once both are in, every feature is open, in any order.
   const ready = hasResume && hasJob;
-  for (const sel of ["[data-go=fit]", "[data-go=interview]", "#analyze", "#go-interview", "#go-chat"]) $(sel).disabled = !ready;
-  for (const sel of ["[data-go=fit]", "[data-go=interview]"]) $(sel).title = ready ? "" : "Add your resume and the job first";
+  for (const sel of ["[data-go=fit]", "[data-go=interview]", "[data-go=bridge]", "#analyze", "#go-interview", "#go-chat"]) $(sel).disabled = !ready;
+  for (const sel of ["[data-go=fit]", "[data-go=interview]", "[data-go=bridge]"]) $(sel).title = ready ? "" : "Add your resume and the job first";
   $("#ready-note").textContent = ready ? "" : !hasResume && !hasJob ? "Add your resume and the job to start." : !hasResume ? "Add your resume to start." : "Add the job to start.";
   $("#also-links").hidden = !ready;
   updateHeadline();
+  $("#after").hidden = !ready || !(activeJob()?.interviews || []).some((x) => x.finished) || Boolean(activeJob()?.debriefs?.length);
   if (state.page === "fit") $("#fit-stale").hidden = !state.fit || state.fitKey === fitKey();
   saveSoon();
 }
@@ -1938,6 +1820,8 @@ function renderFit() {
     return g;
   }));
 
+  renderLead(f);
+
   // What to say.
   $("#fit-points").replaceChildren(...f.talking_points.map((t, n) => {
     const li = el("li", "cascade");
@@ -2075,7 +1959,7 @@ function chevron() {
 
 // ---------- wire up ----------
 document.documentElement.dataset.platform = window.prepd.platform;
-const OPEN = { fit: () => openFit(), interview: () => openInterview(), chat: () => openChat(), stories: () => openStories() };
+const OPEN = { fit: () => openFit(), interview: () => openInterview(), chat: () => openChat(), bridge: () => bridge.open() };
 for (const b of $$("[data-go]")) b.addEventListener("click", () => (OPEN[b.dataset.go] || (() => go(b.dataset.go)))());
 for (const b of $$("[data-resume]")) b.addEventListener("click", () => choose("data-resume", b.dataset.resume, resumeViews));
 for (const b of $$("[data-job]")) b.addEventListener("click", () => choose("data-job", b.dataset.job, jobViews));
@@ -2103,7 +1987,7 @@ $("#browser-use").addEventListener("click", useJob);
 window.prepd.onJobPage(onJobPage);
 $("#sample").addEventListener("click", () => loadSample().catch((e) => setStatus("#resume-status", e.message, true)));
 $("#analyze").addEventListener("click", () => openFit({ recheck: true }));
-$("#go-interview").addEventListener("click", openInterview);
+$("#go-interview").addEventListener("click", () => quickStart());
 $("#go-chat").addEventListener("click", openChat);
 $("#fit-run").addEventListener("click", runFit);
 $("#fit-recheck").addEventListener("click", () => { fitView("empty"); runFit(); });
@@ -2118,8 +2002,6 @@ for (const b of $$("[data-outcome]")) b.addEventListener("click", () => { debrie
 $("#iv-debrief-open").addEventListener("click", openDebrief);
 $("#debrief-back").addEventListener("click", () => ivShow("setup", "back", () => { renderSetupNotes(); renderHistory(); }));
 $("#debrief-form").addEventListener("submit", saveDebrief);
-$("#kit-pitch").addEventListener("click", () => runKit("pitch"));
-$("#kit-ask").addEventListener("click", () => runKit("ask"));
 for (const b of $$("[data-ivcount]")) b.addEventListener("click", () => { iv.count = Number(b.dataset.ivcount); ivSetOption("data-ivcount", iv.count); renderSetupNotes(); });
 $("#iv-start").addEventListener("click", startInterview);
 for (const b of $$("[data-ivlevel]")) b.addEventListener("click", () => { iv.level = b.dataset.ivlevel; ivSetOption("data-ivlevel", iv.level); renderSetupNotes(); });
@@ -2130,10 +2012,10 @@ $("#iv-left").addEventListener("click", () => { cancelRecording(); ivLeft(); });
 $("#iv-speak").addEventListener("click", () => startRecording("iv"));
 $("#iv-stop").addEventListener("click", stopRecording);
 $("#iv-recorder").addEventListener("keydown", (e) => { if (e.key === "Escape") { cancelRecording(); setStatus("#iv-status", "Recording discarded."); } });
-$("#iv-hints-toggle").addEventListener("click", () => { iv.hideHints = !iv.hideHints; applyHints(); if (!iv.hideHints) play($("#iv-hints-body")); });
+$("#iv-hints-toggle").addEventListener("click", () => { if (iv.questions[iv.i]?.surprise) iv.peek = !iv.peek; else iv.hideHints = !iv.hideHints; applyHints(); play($("#iv-hints-body")); });
 window.prepd.onVoice(onVoice);
 $("#iv-right").addEventListener("click", ivRight);
-$("#iv-again").addEventListener("click", () => ivShow("setup", "back", () => { Object.assign(iv, { questions: [], answers: [], feedback: [], sessionId: "", finished: false }); renderSetupNotes(); renderHistory(); }));
+$("#iv-again").addEventListener("click", () => ivShow("setup", "back", () => { freshSession({ questions: [], sessionId: "", date: 0 }); renderSetupNotes(); renderHistory(); }));
 $("#iv-copy").addEventListener("click", copyReport);
 $("#iv-export").addEventListener("click", exportReport);
 $("#iv-hear").addEventListener("click", () => speakQuestion(iv.questions[iv.i]?.question));
@@ -2156,9 +2038,5 @@ window.addEventListener("resize", placeThumbs);
 document.fonts.ready.then(placeThumbs); // widths change once the system font is ready
 placeThumbs();
 $("#forget").addEventListener("click", forgetEverything);
-$("#story-edit").addEventListener("submit", saveStory);
-$("#story-new").addEventListener("click", () => editStory(""));
-$("#story-delete").addEventListener("click", deleteStory);
-$("#iv-save-story").addEventListener("click", saveAnswerAsStory);
 addEventListener("beforeunload", () => { if (store && saveTimer) { capture(); call("saveData", { json: JSON.stringify(store) }); } });
-loadSaved().finally(loadProviders);
+// flow.js (loaded next) starts the app, once everything both files need exists.
