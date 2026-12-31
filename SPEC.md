@@ -1,5 +1,7 @@
 # Prepd: product spec
 
+> The original plan, kept for history. For Prepd as it is today, see [README.md](README.md) and [ROADMAP.md](ROADMAP.md).
+
 *Formerly "Rehearse". Name chosen 2026-12-19; trademark and domain check pending.*
 
 Prepare for a specific job with your own resume, using the AI account you already have.

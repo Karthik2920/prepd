@@ -2,7 +2,7 @@
   "name": "prepd",
   "private": true,
   "type": "module",
-  "description": "Prepd: interview prep from your real resume, using the AI you already have. Electron desktop app.",
+  "description": "Prepd: practise your interview out loud, with questions from your resume and the job. Electron desktop app.",
   "engines": {
     "node": ">=22"
   },
