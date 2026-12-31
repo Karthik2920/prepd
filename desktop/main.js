@@ -242,7 +242,13 @@ function createWindow() {
 
 // Only one Prepd at a time: two would overwrite each other's saved work. Opening it again brings this one forward.
 if (!SMOKE && !app.requestSingleInstanceLock()) app.exit(0);
-app.on("second-instance", () => { if (mainWindow && !mainWindow.isDestroyed()) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); } });
+const comeForward = () => {
+  if (mainWindow && !mainWindow.isDestroyed()) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); }
+  else if (app.isReady()) createWindow();
+};
+app.on("second-instance", comeForward);
+// "Open Prepd" on the website (prepd://open). It only opens the window: nothing in the link is read.
+app.on("open-url", (e) => { e.preventDefault(); comeForward(); });
 
 app.whenReady().then(() => {
   // No camera, microphone, location or notifications for now. (The Practice Room in v1.5 will ask for the mic.)

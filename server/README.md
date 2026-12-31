@@ -10,6 +10,11 @@ Online at https://prepd-server.vercel.app (Vercel project `prepd-server`, free U
     vercel env run -e production -- npm run codes -- more CODE 2         # 2 more interviews
     vercel env run -e production -- npm run codes -- off CODE            # stop a code (on CODE to restart it)
 
+## Who's waiting for Windows
+
+    vercel env run -e production -- npm run waiting                      # emails from the landing page
+    vercel env run -e production -- npm run waiting -- forget EMAIL      # delete one, if someone asks
+
 ## Settings in Vercel
 
 - `ANTHROPIC_API_KEY`: needed. Until it's set, the server says it isn't ready.

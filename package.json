@@ -43,6 +43,7 @@
     "appId": "app.prepd.desktop",
     "productName": "Prepd",
     "copyright": "Copyright © 2026 Prepd",
+    "protocols": [{ "name": "Prepd", "schemes": ["prepd"] }],
     "directories": {
       "output": "dist",
       "buildResources": "build"

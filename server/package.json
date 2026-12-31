@@ -9,6 +9,7 @@
   "scripts": {
     "build": "node scripts/tasks.js",
     "dev": "node scripts/dev.js",
+    "waiting": "node scripts/waiting.js",
     "codes": "node --env-file-if-exists=.env.local scripts/codes.js",
     "test": "node --test test/"
   },

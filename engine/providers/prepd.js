@@ -2,8 +2,9 @@
 // Only the job's name and the person's words are sent; the server has its own copy of the instructions.
 import { AiError } from "../errors.js";
 
-// Prepd's server. Empty until it's online; PREPD_SERVER overrides it while developing.
-export const SERVER_URL = "https://prepd-server.vercel.app";
+// Prepd's server. Empty hides the invite code box: the server has no AI key yet, so a code couldn't do anything.
+// To turn it on, use "https://prepd-server.vercel.app". PREPD_SERVER overrides it while developing.
+export const SERVER_URL = "";
 
 // https only, except a server on this same computer.
 export function serverAddress(value) {
