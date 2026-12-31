@@ -3,7 +3,7 @@
 import { AiError } from "../errors.js";
 
 // Prepd's server. Empty until it's online; PREPD_SERVER overrides it while developing.
-export const SERVER_URL = "";
+export const SERVER_URL = "https://prepd-server.vercel.app";
 
 // https only, except a server on this same computer.
 export function serverAddress(value) {
