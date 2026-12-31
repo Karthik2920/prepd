@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { ollamaProvider, pickModel, localHost } from "../engine/providers/ollama.js";
+import { createServer as plainServer } from "node:http";
+import { ollamaProvider, pickModel, localHost, suggestFor } from "../engine/providers/ollama.js";
 
 function fakeOllama(handler) {
   return new Promise((resolve) => {
@@ -41,13 +42,13 @@ test("ask sends the schema as the format and parses the JSON answer", async () =
   const { server, seen, host } = await fakeOllama((url) => url === "/api/tags"
     ? [200, { models: [{ name: "qwen2.5:7b" }] }]
     : [200, { message: { content: "{\"reply\":\"Hi\",\"follow_ups\":[]}" } }]);
-  const schema = { type: "object", properties: { reply: { type: "string" } }, required: ["reply"] };
+  const schema = { type: "object", properties: { reply: { type: "string" }, follow_ups: { type: "array" } }, required: ["follow_ups"] };
   const out = await ollamaProvider(host).ask({ system: "sys", prompt: "hello", schema });
   assert.deepEqual(out, { reply: "Hi", follow_ups: [] });
   const chat = seen.find((s) => s.url === "/api/chat").body;
   assert.equal(chat.model, "qwen2.5:7b");
-  assert.deepEqual(chat.format, schema);
-  assert.equal(chat.stream, false);
+  assert.deepEqual(chat.format, { ...schema, required: ["reply", "follow_ups"] }); // written in our order
+  assert.equal(chat.stream, true);
   assert.deepEqual(chat.messages.map((m) => m.role), ["system", "user"]);
   server.close();
 });
@@ -69,4 +70,33 @@ test("only this computer: any other address is replaced by the standard local on
   assert.equal(localHost("http://localhost:9999"), "http://localhost:9999");
   assert.equal(localHost(undefined), "http://127.0.0.1:11434");
   assert.equal(localHost("not a url"), "http://127.0.0.1:11434");
+});
+
+// A server that sends its answer in small pieces, cut in awkward places.
+async function dripping(text, size = 7) {
+  const server = plainServer(async (q, r) => { q.resume(); r.writeHead(200); const b = Buffer.from(text); for (let i = 0; i < b.length; i += size) { r.write(b.subarray(i, i + size)); await new Promise((ok) => setImmediate(ok)); } r.end(); });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  server.unref();
+  return ollamaProvider(`http://127.0.0.1:${server.address().port}`);
+}
+const lines = (...all) => all.map((x) => JSON.stringify(x)).join("\n") + "\n";
+
+test("an answer is readable while it's being written", async () => {
+  const p = await dripping(lines({ message: { content: '{"fix":"Énd with' } }, { message: { content: ' a number."}' } }, { done: true })), seen = [];
+  assert.deepEqual(await p.ask({ system: "s", prompt: "p", schema: {}, model: "m", onPartial: (t) => seen.push(t) }), { fix: "Énd with a number." });
+  assert.deepEqual(seen, ['{"fix":"Énd with', '{"fix":"Énd with a number."}']);
+  await assert.rejects((await dripping(lines({ error: "out of memory" }))).ask({ system: "s", prompt: "p", schema: {}, model: "m" }), { code: "failed" });
+});
+
+test("downloading the AI reports steady progress, and says so if it stops", async () => {
+  const seen = [], p = await dripping(lines({ status: "pulling manifest" }, { digest: "a", total: 100 }, { digest: "a", total: 100, completed: 50 }, { digest: "a", total: 100, completed: 100 }, { status: "success" }));
+  await p.pull("m", (x) => seen.push(x));
+  assert.deepEqual(seen, [0, 0.5, 1]);
+  await assert.rejects((await dripping(lines({ digest: "a", total: 100, completed: 50 }))).pull("m"), { code: "failed", message: /stopped/ });
+  await assert.rejects((await dripping(lines({ error: "no space left on device" }))).pull("m"), { message: /enough space/ });
+});
+
+test("a Mac with less memory gets the smaller AI", () => {
+  assert.equal(suggestFor(16 * 2 ** 30).model, "qwen2.5:7b");
+  assert.equal(suggestFor(8 * 2 ** 30).model, "llama3.2:3b");
 });

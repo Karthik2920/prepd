@@ -20,6 +20,7 @@ import { readStore, writeStore, deleteStore } from "../engine/store.js";
 import { matchStories, stepsCovered } from "../engine/stories.js";
 import { storyIdeas, shapeStory } from "../engine/tell.js";
 import { inviteFile, inviteKeeper } from "./invite.js";
+import { localStatus, openLocal, getLocal } from "./local.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(here, "..", "ui");
@@ -88,6 +89,9 @@ const invite = inviteKeeper(() => inviteFile(app.getPath("userData")));
 // Everything the window is allowed to ask for. Nothing else exists on the other side.
 const API = {
   detectProviders: async () => { await invite.load(); return detectProviders(); },
+  localStatus: () => localStatus(),
+  openLocal: () => openLocal(),
+  getLocal: () => getLocal((share) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("prepd:local", { share }); }),
   inviteStatus: () => invite.status(),
   useInvite: (x) => invite.use(x),
   dropInvite: () => invite.drop(),

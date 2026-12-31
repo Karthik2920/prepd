@@ -546,6 +546,13 @@
       <button type="submit" class="btn" id="invite-go">Use it</button>
     </form>
     <p class="small invite-note" id="invite-note" hidden><span>Your resume, the job and your answers go through Prepd’s server to Claude, just to get your feedback. Prepd’s server doesn’t save them.</span> <button type="button" class="link small-link" id="invite-drop">Remove my code</button></p>
+    <div class="local" id="local" hidden>
+      <b>A free AI, on this Mac</b>
+      <ol id="local-steps"><li>Get Ollama, the free app that runs it</li><li>Open it</li><li>Download the AI</li></ol>
+      <div class="local-bar" id="local-bar" role="progressbar" aria-label="Downloading the AI" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+      <button type="button" class="btn" id="local-go">Get Ollama</button>
+      <p class="small" id="local-note" role="status"></p>
+    </div>
     <div class="ai-row" id="ai-row" role="radiogroup" aria-label="AI model"><span class="sel-ring" id="sel-ring" aria-hidden="true"></span></div>
     <p class="status" id="ai-status" role="status" aria-live="polite"></p>
     <button type="button" class="btn" id="ai-close">Done</button>

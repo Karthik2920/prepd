@@ -396,6 +396,36 @@ export function runSmoke(win, part) {
         await click("#model-pill"); await shot("13-ai"); await click(".ai-opt[data-ai=ollama]"); await press("Done");
       },
 
+      // Someone with no AI at all sets up the free one, against a pretend Ollama (nothing is downloaded).
+      async 6() {
+        const { createServer } = await import("node:http"), appDir = process.env.PREPD_OLLAMA_APP;
+        await until("AI list", `document.querySelector("#provider option[value=mock]") !== null`);
+        await rm(appDir, { recursive: true, force: true });
+        await js(`document.querySelector("#ai").open = false; 1`);
+        await click("#model-pill"); await click('[data-ai="ollama"]');
+        await until("first step", `document.querySelector("#local-go").textContent === "Get Ollama"`);
+        await shot("01-get");
+        await mkdir(appDir, { recursive: true }); // they've dragged it to Applications
+        await until("it notices the app", `document.querySelector("#local-go").textContent === "Open Ollama"`);
+        await shot("02-open");
+        let have = false, asked = "", fail = true;
+        const server = createServer((q, r) => { let b = ""; q.on("data", (c) => { b += c; }).on("end", async () => {
+          if (q.url === "/api/tags") return r.end(JSON.stringify({ models: have ? [{ name: asked }] : [] }));
+          asked = JSON.parse(b).model;
+          for (let i = 0; i <= 10; i++) { r.write(`${JSON.stringify({ digest: "a", total: 100, completed: i * 10 })}\n`); await sleep(250); if (fail && i === 3) { fail = false; return r.end(); } }
+          have = true; r.end('{"status":"success"}\n');
+        }); });
+        await new Promise((done) => server.listen(8789, "127.0.0.1", done));
+        await until("it notices Ollama is open", `document.querySelector("#local-go").textContent === "Download the AI"`);
+        await click("#local-go");
+        await until("a dropped download is explained", `document.querySelector("#local-note").textContent.includes("stopped") && document.querySelector("#local-go").textContent === "Try again"`);
+        await click("#local-go"); await sleep(1500);
+        await ok("progress shows", `/^[1-9]\\d?%/.test(document.querySelector("#local-note").textContent) && !document.querySelector("#local-bar").hidden`);
+        await shot("03-download");
+        await until("ready and chosen", `document.querySelector("#provider").value === "ollama" && document.querySelector("#local").hidden && document.querySelector("#ai-status").textContent.startsWith("Ready")`);
+        await shot("04-ready");
+        server.close();
+      },
       // A friend with an invite code and nothing else, against a pretend server on this computer (no AI, no cost).
       async 5() {
         const [{ makeHandlers }, { memoryStore }, { newCode }, { fakeAi }, { serve }] = await Promise.all(["lib/handlers.js", "lib/store.js", "lib/codes.js", "scripts/fake.js", "scripts/serve.js"].map((f) => import(new URL(`../server/${f}`, import.meta.url))));

@@ -11,7 +11,7 @@
     "try": "node scripts/try-providers.js",
     "try:engine": "node scripts/try-engine.js",
     "app": "electron .",
-    "smoke": "PREPD_SMOKE=1 PREPD_PART=1 electron . & PREPD_SMOKE=1 PREPD_PART=2 electron . & PREPD_SMOKE=1 PREPD_PART=3 electron . & PREPD_SMOKE=1 PREPD_PART=4 electron . & PREPD_SERVER=http://127.0.0.1:8787 PREPD_SMOKE=1 PREPD_PART=5 electron . ; wait",
+    "smoke": "PREPD_SMOKE=1 PREPD_PART=1 electron . & PREPD_SMOKE=1 PREPD_PART=2 electron . & PREPD_SMOKE=1 PREPD_PART=3 electron . & PREPD_SMOKE=1 PREPD_PART=4 electron . & PREPD_SERVER=http://127.0.0.1:8787 PREPD_SMOKE=1 PREPD_PART=5 electron . & OLLAMA_HOST=http://127.0.0.1:8789 PREPD_OLLAMA_APP=${TMPDIR:-/tmp}/prepd-smoke-ollama.app PREPD_SMOKE=1 PREPD_PART=6 electron . ; wait",
     "try:voice": "node scripts/try-voice.js",
     "postinstall": "node scripts/vendor.js",
     "build:mac": "sh scripts/build-mac.sh"
@@ -36,14 +36,21 @@
       "@huggingface/transformers": "$@huggingface/transformers"
     }
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "productName": "Prepd",
   "author": "Prepd",
   "build": {
     "appId": "app.prepd.desktop",
     "productName": "Prepd",
     "copyright": "Copyright © 2026 Prepd",
-    "protocols": [{ "name": "Prepd", "schemes": ["prepd"] }],
+    "protocols": [
+      {
+        "name": "Prepd",
+        "schemes": [
+          "prepd"
+        ]
+      }
+    ],
     "directories": {
       "output": "dist",
       "buildResources": "build"

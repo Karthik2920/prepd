@@ -10,6 +10,11 @@ const call = (name) => (input) => ipcRenderer.invoke(`prepd:${name}`, input);
 contextBridge.exposeInMainWorld("prepd", {
   platform: process.platform, // lets the page leave room for the Mac window buttons
   detectProviders: call("detectProviders"),
+  // Setting up the free AI on this Mac.
+  localStatus: call("localStatus"),
+  openLocal: call("openLocal"),
+  getLocal: call("getLocal"),
+  onLocal: (callback) => ipcRenderer.on("prepd:local", (_event, info) => callback(info)),
   inviteStatus: call("inviteStatus"),
   useInvite: call("useInvite"),
   dropInvite: call("dropInvite"),

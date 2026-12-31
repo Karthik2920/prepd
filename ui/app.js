@@ -133,8 +133,64 @@ async function loadProviders() {
   const real = ready.find((p) => p.id !== "mock");
   if (saved || real) $("#provider").value = (saved || real).id;
   renderAiCards();
+  if (!real) showLocal(); // nothing set up yet: the free one is the easiest place to start
   providerChanged();
 }
+
+// The free AI, one button at a time: get Ollama, open it, download the AI. It notices each step by itself.
+const local = { watching: 0, busy: false, step: "" };
+function showLocal() {
+  $("#local").hidden = false;
+  clearInterval(local.watching);
+  local.watching = setInterval(() => { if ($("#ai").open && !local.busy) checkLocal(); }, 2000);
+  return checkLocal();
+}
+function hideLocal() { clearInterval(local.watching); $("#local").hidden = true; }
+async function checkLocal() {
+  const s = await call("localStatus").catch(() => null);
+  if (!s || local.busy || $("#local").hidden) return;
+  if (s.ready) {
+    hideLocal();
+    await loadProviders();
+    pickProvider("ollama");
+    return setStatus("#ai-status", "Ready. Your words stay on this Mac.");
+  }
+  const step = s.running ? "download" : s.app ? "open" : "get";
+  if (step === local.step) return;
+  local.step = step;
+  const at = ["get", "open", "download"].indexOf(step);
+  [...$("#local-steps").children].forEach((li, i) => { li.classList.toggle("done", i < at); li.classList.toggle("now", i === at); });
+  $("#local-steps").lastElementChild.textContent = `Download the AI (${s.size}, once)`;
+  $("#local-go").textContent = { get: "Get Ollama", open: "Open Ollama", download: "Download the AI" }[step];
+  $("#local-note").textContent = { get: "Opens ollama.com. Drag it to Applications, then come back here.", open: "", download: "" }[step];
+}
+async function localGo() {
+  if (local.busy) return;
+  if (local.step === "get") return window.open("https://ollama.com/download");
+  if (local.step === "open") { $("#local-note").textContent = "Opening…"; return call("openLocal").catch((err) => { $("#local-note").textContent = err.message; }); }
+  local.busy = true;
+  $("#local-go").disabled = true;
+  $("#local-bar").hidden = false;
+  $("#local-go").textContent = "Downloading";
+  $("#local-note").textContent = "Starting…";
+  try {
+    await call("getLocal");
+  } catch (err) {
+    $("#local-note").textContent = err.message;
+    $("#local-go").textContent = "Try again";
+  } finally {
+    local.busy = false;
+    $("#local-go").disabled = false;
+    $("#local-bar").hidden = true;
+  }
+  checkLocal();
+}
+window.prepd.onLocal(({ share }) => {
+  const n = Math.min(99, Math.floor(share * 100));
+  $("#local-bar i").style.width = `${n}%`;
+  $("#local-bar").setAttribute("aria-valuenow", n);
+  $("#local-note").textContent = `${n}%. You can close this and look around.`;
+});
 
 function renderAiCards() {
   const own = providerList.find((p) => p.id === "prepd" && !p.hidden);
@@ -160,14 +216,14 @@ function renderAiCards() {
     const text = el("span", "ai-text");
     const note = p.soon ? "Coming soon"
       : p.id === "prepd" ? leftText(p.left)
-      : p.id === "ollama" ? (ok ? `Free, on this Mac · ${p.model}` : p.installed ? "Needs a model · set up" : "Free · set up")
+      : p.id === "ollama" ? (ok ? "Runs on this Mac" : "Runs on this Mac · set up")
       : ok ? `Your ${p.label} plan` : p.installed ? "Sign in · how" : "Set up · how";
     text.append(el("b", "", p.label), el("small", "", note));
     b.append(el("span", "logo", GLYPH[p.id] || p.label[0]), text, el("span", "radio"));
     b.addEventListener("click", () => {
       if (ok) { setStatus("#ai-status", ""); pickProvider(p.id); return; }
-      const how = p.id === "ollama" && p.installed ? "Ollama is running but has no model yet. In Terminal, run: ollama pull qwen2.5:7b. Then restart Prepd." : p.setup;
-      setStatus("#ai-status", `${p.label}: ${how}`);
+      if (p.id === "ollama") { setStatus("#ai-status", ""); return showLocal(); }
+      setStatus("#ai-status", `${p.label}: ${p.setup}`);
     });
     row.append(b);
   }
@@ -2308,6 +2364,7 @@ renderSounds();
 voice.watch(() => { if (state.page === "hall") renderHall(); });
 window.prepd.onSpeak((info) => { if (info.state === "downloading" && state.page === "hall") setStatus("#hall-status", `Getting their voices: ${info.progress}%. You can keep going meanwhile.`); });
 $("#ask-here").addEventListener("click", askHere);
+$("#local-go").addEventListener("click", localGo);
 $("#invite").addEventListener("submit", (e) => { e.preventDefault(); useInvite(); });
 $("#invite-drop").addEventListener("click", dropInvite);
 $("#ai-close").addEventListener("click", () => { $("#ai").open = false; });
