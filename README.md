@@ -78,4 +78,8 @@ npm run build:mac    # makes the .dmg in dist/
 - The free AI's advice can be general.
 - The panel's vote is practice, not a prediction.
 
+## Using this code
+
+You're welcome to read it and learn from it. It has no open-source license, so please [ask](https://karthiksaraf.dev/#contact) before reusing it. Alex Morgan, whose resume appears in the samples and tests, is made up. The Bodoni Moda font belongs to its authors, under the [SIL Open Font License](https://openfontlicense.org).
+
 Made by [Karthik Saraf](https://karthiksaraf.dev), built with Claude Code.
