@@ -44,10 +44,18 @@ const ABOUT_YOU = {
   outline: [{ label: "Now", cue: "who you are today" }, { label: "Before", cue: "one thing you've done that fits this job" }, { label: "Next", cue: "why this role" }],
 };
 
-function quickStart() {
+let starting = false;
+async function quickStart() {
+  if (starting) return; // a double click must not use up two interviews
+  starting = true;
+  try { await beginQuick(); } finally { starting = false; }
+}
+async function beginQuick() {
   const resume = $("#resume").value.trim(), jd = $("#jd").value.trim();
   if (!resume || !jd) return;
   if (!$("#provider").value) { $("#ai").open = true; return setStatus("#ai-status", "Pick an AI to practise with first.", true); }
+  // Out of free interviews: say so now, not halfway through one.
+  if ($("#provider").value === "prepd" && (await freshLeft()) === 0) { $("#ai").open = true; placeRing(); return setStatus("#ai-status", "You’ve used all your free interviews. Thank you for trying Prepd! You can still practise with your own AI.", true); }
   const short = when === "now";
   freshSession({ questions: [{ ...ABOUT_YOU }], plan: short ? "now" : "tonight", type: "mixed" });
   voice.ready(ABOUT_YOU.question);

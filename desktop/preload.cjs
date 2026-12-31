@@ -10,6 +10,9 @@ const call = (name) => (input) => ipcRenderer.invoke(`prepd:${name}`, input);
 contextBridge.exposeInMainWorld("prepd", {
   platform: process.platform, // lets the page leave room for the Mac window buttons
   detectProviders: call("detectProviders"),
+  inviteStatus: call("inviteStatus"),
+  useInvite: call("useInvite"),
+  dropInvite: call("dropInvite"),
   sample: call("sample"),
   copyText: call("copyText"),
   exportReport: call("exportReport"),

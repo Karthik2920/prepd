@@ -396,6 +396,39 @@ export function runSmoke(win, part) {
         await click("#model-pill"); await shot("13-ai"); await click(".ai-opt[data-ai=ollama]"); await press("Done");
       },
 
+      // A friend with an invite code and nothing else, against a pretend server on this computer (no AI, no cost).
+      async 5() {
+        const [{ makeHandlers }, { memoryStore }, { newCode }, { fakeAi }, { serve }] = await Promise.all(["lib/handlers.js", "lib/store.js", "lib/codes.js", "scripts/fake.js", "scripts/serve.js"].map((f) => import(new URL(`../server/${f}`, import.meta.url))));
+        const store = memoryStore(), ai = fakeAi(), code = await newCode(store, "Riya", 1);
+        await serve(makeHandlers({ store, ai, env: {} }), 8787);
+        await until("AI list", `document.querySelector("#provider option[value=mock]") !== null`);
+        await mock();
+        await click("#model-pill"); await sleep(200);
+        await ok("a place for the code", `!document.querySelector("#invite").hidden && document.querySelector("#invite-drop").hidden`);
+        await shot("01-code");
+        const use = async (c) => { await js(`document.querySelector("#invite-code").value = ${q(c)}; 1`); await click("#invite-go"); await until("an answer about the code", `!document.querySelector("#invite-go").disabled`); };
+        await use("PREPD-AAAA-AAAA");
+        await ok("a wrong code is explained", `document.querySelector("#ai-status").textContent.includes("isn't working") && !document.querySelector("#invite").hidden`);
+        await use(code.toLowerCase());
+        await ok("the right code turns Prepd's AI on", `document.querySelector("#provider").value === "prepd" && document.querySelector("#invite").hidden && document.querySelector("#ai-status").textContent.includes("Riya. 1 interview left")`);
+        await shot("02-in");
+        await click("#ai-close");
+        await click("#sample"); await until("sample", `document.querySelector("#jd").value.length > 100`);
+        await press("That’s me"); await sleep(700); await press("That’s the one"); await sleep(700); await press("Tomorrow"); await at("hall");
+        await js(`quickStart().then(() => 1)`);
+        await until("questions from the server", `iv.questions.length > 1`);
+        if (ai.calls.length < 1 || (await store.count("spent")) <= 0) bad("the server wasn't used");
+        await js(`iv.answers[0] = ${q(GOOD)}; giveFeedback({ resume: $("#resume").value, jd: $("#jd").value, question: iv.questions[0].question, provider: "prepd" }, "Prepd").then(() => 1)`);
+        await ok("feedback comes back", `iv.feedback[0]?.average === 3`);
+        if (ai.calls.length !== 2) bad("expected two requests, saw", ai.calls.length);
+        await js(`quickStart(); quickStart(); 1`); await sleep(300); await js(`document.querySelector("#ai").open = false; 1`);
+        // The one free interview is used: starting again says so, before anything begins.
+        await js(`quickStart().then(() => 1)`);
+        await ok("used up is said up front", `document.querySelector("#ai").open && document.querySelector("#ai-status").textContent.includes("used all your free interviews")`);
+        await shot("03-used");
+        await click("#invite-drop"); await until("code gone", `!document.querySelector("#invite").hidden`);
+        await ok("removing the code turns it off", `document.querySelector("#provider").value !== "prepd"`);
+      },
       async 4() {
         await sample(); await press("That’s me"); await sleep(500); await press("That’s the one"); await sleep(500); await press("Tomorrow"); await at("hall");
         // Every room, at every size a window can be, with movement off so nothing is caught halfway.

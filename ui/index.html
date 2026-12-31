@@ -539,7 +539,13 @@
 
   <dialog class="ai" id="ai" aria-labelledby="ai-title">
     <h2 id="ai-title">Who should help you?</h2>
-    <p class="small">Prepd uses the AI you already have. Now: <b id="ai-now"></b></p>
+    <p class="small">Now: <b id="ai-now"></b></p>
+    <form class="invite" id="invite" hidden>
+      <label for="invite-code">Got an invite code?</label>
+      <input id="invite-code" type="text" placeholder="PREPD-ABCD-2345" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40">
+      <button type="submit" class="btn" id="invite-go">Use it</button>
+    </form>
+    <p class="small invite-note" id="invite-note" hidden><span>Your resume, the job and your answers go through Prepd’s server to Claude, just to get your feedback. Prepd’s server doesn’t save them.</span> <button type="button" class="link small-link" id="invite-drop">Remove my code</button></p>
     <div class="ai-row" id="ai-row" role="radiogroup" aria-label="AI model"><span class="sel-ring" id="sel-ring" aria-hidden="true"></span></div>
     <p class="status" id="ai-status" role="status" aria-live="polite"></p>
     <button type="button" class="btn" id="ai-close">Done</button>

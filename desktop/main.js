@@ -19,6 +19,7 @@ import { voicesReady, getVoices, speakLine, onSpeakChange, stopSpeakWorker } fro
 import { readStore, writeStore, deleteStore } from "../engine/store.js";
 import { matchStories, stepsCovered } from "../engine/stories.js";
 import { storyIdeas, shapeStory } from "../engine/tell.js";
+import { inviteFile, inviteKeeper } from "./invite.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(here, "..", "ui");
@@ -82,9 +83,14 @@ const dataFile = () => (SMOKE ? path.join(tmpdir(), `prepd-smoke-${process.pid}.
 let saving = Promise.resolve(); // one write at a time, in order
 const saveData = (json) => (saving = saving.catch(() => {}).then(() => writeStore(dataFile(), JSON.parse(json)).then(() => true)));
 
+const invite = inviteKeeper(() => inviteFile(app.getPath("userData")));
+
 // Everything the window is allowed to ask for. Nothing else exists on the other side.
 const API = {
-  detectProviders: () => detectProviders(),
+  detectProviders: async () => { await invite.load(); return detectProviders(); },
+  inviteStatus: () => invite.status(),
+  useInvite: (x) => invite.use(x),
+  dropInvite: () => invite.drop(),
   sample: () => ({ resume: SAMPLE_RESUME, jd: SAMPLE_JD }),
   // The window sends the file's bytes (only what the user picked), never a path on disk.
   readResumeFile: ({ name, bytes }) => extractResumeText({ name, bytes }),

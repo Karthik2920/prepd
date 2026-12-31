@@ -114,7 +114,7 @@ function go(page, after, room = ROOM[page]) {
   if (room === rooms.here()) { rooms.finish(); swap(); } else rooms.travel(room, swap);
 }
 
-const GLYPH = { claude: "C", codex: "G", ollama: "L", mock: "P", gemini: "G" };
+const GLYPH = { prepd: "P", claude: "C", codex: "G", ollama: "L", mock: "P", gemini: "G" };
 
 async function loadProviders() {
   try {
@@ -137,7 +137,13 @@ async function loadProviders() {
 }
 
 function renderAiCards() {
-  const real = providerList.filter((p) => p.id !== "mock");
+  const own = providerList.find((p) => p.id === "prepd" && !p.hidden);
+  const mine = Boolean(own?.signedIn);
+  $("#invite").hidden = !own || mine;
+  $("#invite-note").hidden = !own;
+  $("#invite-drop").hidden = !mine;
+  // Prepd's own AI is a card once there's a code; until then it's the box to type one in.
+  const real = providerList.filter((p) => p.id !== "mock" && (p.id !== "prepd" || mine));
   // Gemini is planned: show it so people know it's coming, but it can't be picked yet.
   const cards = [...real, { id: "gemini", label: "Gemini", soon: true }];
   const row = $("#ai-row");
@@ -153,6 +159,7 @@ function renderAiCards() {
     if (p.soon) b.disabled = true;
     const text = el("span", "ai-text");
     const note = p.soon ? "Coming soon"
+      : p.id === "prepd" ? leftText(p.left)
       : p.id === "ollama" ? (ok ? `Free, on this Mac · ${p.model}` : p.installed ? "Needs a model · set up" : "Free · set up")
       : ok ? `Your ${p.label} plan` : p.installed ? "Sign in · how" : "Set up · how";
     text.append(el("b", "", p.label), el("small", "", note));
@@ -171,6 +178,43 @@ function renderAiCards() {
     m.addEventListener("click", () => pickProvider("mock"));
     row.append(m);
   }
+}
+
+const leftText = (n) => (Number.isInteger(n) ? `${n} interview${n === 1 ? "" : "s"} left` : "Your invite");
+
+// Type an invite code: once it's checked, Prepd's own AI is ready and chosen.
+async function useInvite() {
+  const go = $("#invite-go");
+  if (go.disabled) return;
+  go.disabled = true;
+  setStatus("#ai-status", "Checking your code…");
+  try {
+    const s = await call("useInvite", { code: $("#invite-code").value });
+    $("#invite-code").value = "";
+    await loadProviders();
+    pickProvider("prepd");
+    setStatus("#ai-status", `You’re in${s.name ? `, ${s.name}` : ""}. ${leftText(s.left)}.`);
+    $("#ai-close").focus();
+  } catch (err) {
+    setStatus("#ai-status", err.message, true);
+  } finally {
+    go.disabled = false;
+  }
+}
+async function dropInvite() {
+  await call("dropInvite").catch(() => {});
+  await loadProviders();
+  setStatus("#ai-status", "Your code is removed from this Mac.");
+}
+// How many interviews are left changes as you practise.
+async function freshLeft() {
+  const own = providerList.find((p) => p.id === "prepd");
+  if (!own?.signedIn) return null;
+  own.left = (await call("inviteStatus").catch(() => own)).left;
+  renderAiCards();
+  $$(".ai-opt").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ai === $("#provider").value)));
+  placeRing();
+  return own.left;
 }
 
 function pickProvider(id) {
@@ -710,7 +754,7 @@ async function giveFeedback(ctx, label) {
   mood("write");
   state.busy = true;
   $("#iv-right").disabled = true;
-  const stop = think("Prepd is reading your answer…", ctx.provider === "claude" ? "A few seconds." : ctx.provider === "mock" ? "" : "About 15 seconds.", "#iv-thinking", FEEDBACK_STEPS);
+  const stop = think("Prepd is reading your answer…", ["claude", "prepd"].includes(ctx.provider) ? "A few seconds." : ctx.provider === "mock" ? "" : "About 15 seconds.", "#iv-thinking", FEEDBACK_STEPS);
   const session = iv.sessionId, at = iv.i;
   let done = () => {};
   early = iv.tries[iv.i]?.length ? null : { // a second try needs its scores to compare, so it waits for them
@@ -2264,6 +2308,8 @@ renderSounds();
 voice.watch(() => { if (state.page === "hall") renderHall(); });
 window.prepd.onSpeak((info) => { if (info.state === "downloading" && state.page === "hall") setStatus("#hall-status", `Getting their voices: ${info.progress}%. You can keep going meanwhile.`); });
 $("#ask-here").addEventListener("click", askHere);
+$("#invite").addEventListener("submit", (e) => { e.preventDefault(); useInvite(); });
+$("#invite-drop").addEventListener("click", dropInvite);
 $("#ai-close").addEventListener("click", () => { $("#ai").open = false; });
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
@@ -2276,7 +2322,7 @@ $("#fit-recheck").addEventListener("click", () => { fitView("empty"); runFit(); 
 $("#fit-chat").addEventListener("click", () => openChat());
 $("#rewrite-run").addEventListener("click", runRewrites);
 $("#edit").addEventListener("click", OPEN.setup);
-$("#model-pill").addEventListener("click", () => { $("#ai").open = true; placeRing(); ($(".ai-opt[aria-checked=true]") || $(".ai-opt"))?.focus(); });
+$("#model-pill").addEventListener("click", () => { $("#ai").open = true; placeRing(); freshLeft(); ($(".ai-opt[aria-checked=true]") || $(".ai-opt"))?.focus(); });
 addEventListener("resize", placeRing);
 // Mock interview
 for (const b of $$("[data-ivtype]")) b.addEventListener("click", () => { iv.type = b.dataset.ivtype; ivSetOption("data-ivtype", iv.type); renderSetupNotes(); });
