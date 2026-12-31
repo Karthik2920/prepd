@@ -23,6 +23,7 @@ const LOOK = `(() => {
   const behind = (n, hall) => { const layers = []; let solid = null; for (let b = n; b && b !== document.body; b = b.parentElement) { const s = getComputedStyle(b); if (s.backgroundImage !== "none") return null; const c = rgb(s.backgroundColor); if (c[3] === 1) { solid = c; break; } if (c[3] > 0) layers.push(c); }
     let base = solid || (document.body.dataset.look === "desk" ? [75, 20, 36, 1] : wall(hall));
     for (const l of layers.reverse()) base = [0, 1, 2].map((i) => l[i] * l[3] + base[i] * (1 - l[3])).concat(1); return base; };
+  for (const d of document.querySelectorAll("dialog:not([open])")) if (d.checkVisibility()) out.push("closed box still showing: " + d.id);
   const main = document.querySelector("#main"), hall = document.body.dataset.look === "hall";
   for (const n of document.querySelectorAll("#main :is(h1,h2,h3,p,b,li,button,a,small,label,summary,textarea,span), #top button, #out, #plan button, #ai[open] *, #note[open] *")) {
     const own = n.tagName === "TEXTAREA" ? n.value || n.placeholder : [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join("").trim();
@@ -418,6 +419,10 @@ export function runSmoke(win, part) {
         await ok("a plan can't be used by its name either", `window.prepd.chat({ provider: "claude", resume: "x", jd: "x", messages: [] }).then((r) => !r.ok)`);
         await until("the newer Prepd shows", `!document.querySelector("#newer").hidden`);
         await js(`document.querySelector("#ai").open = false; 1`); await shot("00-newer");
+        const gone = `!document.querySelector("#note").checkVisibility()`;
+        await ok("the note isn't there until asked for", gone);
+        await click("[data-note]"); await ok("the note opens", `document.querySelector("#note").checkVisibility()`);
+        await click("#note-close"); await ok("Not now closes it", gone);
         await click("[data-note]"); await until("what goes with it", `document.querySelector("#note-about").textContent.includes("Never your resume")`);
         await shot("00-note"); await click("#note-send");
         await ok("an empty note is stopped", `document.querySelector("#note-status").textContent.includes("few words") && document.querySelector("#note").open`);
@@ -426,7 +431,7 @@ export function runSmoke(win, part) {
         await click("#note-send"); await until("sent", `document.querySelector("#note-status").textContent.startsWith("Sent")`);
         const sent = Object.values(await notes.notes());
         if (sent.length !== 1 || sent[0].text !== "It broke here." || !sent[0].app || !sent[0].mac) bad("the note arrived wrong", JSON.stringify(sent));
-        await shot("00-sent"); await click("#note-close");
+        await shot("00-sent"); await click("#note-close"); await ok("Close closes it", gone);
         await rm(appDir, { recursive: true, force: true });
         await js(`document.querySelector("#ai").open = false; 1`);
         await click("#model-pill"); await click('[data-ai="ollama"]');
