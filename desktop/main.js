@@ -13,7 +13,8 @@ import { atsCheck } from "../engine/ats.js";
 import { SAMPLE_RESUME, SAMPLE_JD } from "../engine/sample.js";
 import { extractResumeText } from "../engine/extract/resume-file.js";
 import { fetchJobPosting } from "../engine/extract/job-page.js";
-import { openJobPage, captureJobPage, closeJobPage, onJobPageChange } from "./job-browser.js";
+import { newerPrepd, aboutNote, sendNote, sawProblem } from "./online.js";
+import { openJobPage, captureJobPage, closeJobPage, forgetJobSites, onJobPageChange } from "./job-browser.js";
 import { micAccess, prepareVoice, transcribeAudio, onVoiceChange, stopVoice } from "./voice.js";
 import { voicesReady, getVoices, speakLine, onSpeakChange, stopSpeakWorker } from "./speak.js";
 import { readStore, writeStore, deleteStore } from "../engine/store.js";
@@ -86,9 +87,16 @@ const saveData = (json) => (saving = saving.catch(() => {}).then(() => writeStor
 
 const invite = inviteKeeper(() => inviteFile(app.getPath("userData")));
 
+// The Prepd people download offers only AIs that are clearly fine for a public app. Running on someone's Claude or
+// ChatGPT plan isn't clearly allowed, so those two show only while working on Prepd (`npm run app`).
+const showPlans = () => !app.isPackaged && process.env.PREPD_PUBLIC !== "1", ownPlan = (id) => id === "claude" || id === "codex";
+
 // Everything the window is allowed to ask for. Nothing else exists on the other side.
 const API = {
-  detectProviders: async () => { await invite.load(); return detectProviders(); },
+  detectProviders: async () => { await invite.load(); return (await detectProviders()).filter((p) => showPlans() || !ownPlan(p.id)); },
+  newerPrepd: () => newerPrepd(),
+  aboutNote: () => aboutNote(),
+  sendNote,
   localStatus: () => localStatus(),
   openLocal: () => openLocal(),
   getLocal: () => getLocal((share) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("prepd:local", { share }); }),
@@ -122,7 +130,7 @@ const API = {
   },
   // Which saved stories fit a question: word overlap in code, no AI.
   matchStories: ({ question, keywords, stories }) => matchStories(question, keywords, stories),
-  forgetData: () => (saving = saving.catch(() => {}).then(() => deleteStore(dataFile())).then(() => true)),
+  forgetData: () => (saving = saving.catch(() => {}).then(() => deleteStore(dataFile())).then(() => forgetJobSites()).then(() => true)),
   analyzeFit,
   generateQuestions,
   followUp,
@@ -154,7 +162,7 @@ function plainInput(input) {
     else if (k === "bytes" && v instanceof Uint8Array) out[k] = v; // a file the user chose (size is checked by the reader)
     else if (k === "audio" && v instanceof Float32Array) out[k] = v; // a voice recording (length is checked by the transcriber)
   }
-  if (typeof out.provider !== "string") delete out.provider;
+  if (typeof out.provider !== "string" || (ownPlan(out.provider) && !showPlans())) delete out.provider;
   return out;
 }
 
@@ -166,6 +174,7 @@ for (const [name, fn] of Object.entries(API)) {
       return { ok: true, data: await fn(plainInput(input)) };
     } catch (err) {
       // The window gets a short code and message; the details stay in this process's log.
+      if (name !== "sendNote") sawProblem(name, err.code);
       console.error(`[${name}]`, err.code || "", err.message, err.detail || "");
       const known = typeof err.code === "string";
       return { ok: false, error: { code: known ? err.code : "failed", message: known ? err.message : "Something went wrong. Please try again." } };
@@ -176,7 +185,8 @@ for (const [name, fn] of Object.entries(API)) {
 const SMOKE = process.env.PREPD_SMOKE === "1"; // automated check: see smoke.js
 // Your saved work stays in the same folder whether Prepd runs from its app or from the project.
 app.setPath("userData", path.join(app.getPath("appData"), "prepd"));
-const { runSmoke } = SMOKE ? await import("./smoke.js") : {};
+const { runSmoke, pretendOnline } = SMOKE ? await import("./smoke.js") : {};
+if (SMOKE && process.env.PREPD_ONLINE) await pretendOnline();
 if (SMOKE) { // a throwaway profile, so tests never touch your settings; only the downloaded voice models are shared
   process.env.PREPD_MODELS ||= path.join(app.getPath("userData"), "models");
   app.setPath("userData", path.join(tmpdir(), `prepd-smoke-profile-${process.pid}`));

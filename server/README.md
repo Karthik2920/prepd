@@ -10,6 +10,11 @@ Online at https://prepd-server.vercel.app (Vercel project `prepd-server`, free U
     vercel env run -e production -- npm run codes -- more CODE 2         # 2 more interviews
     vercel env run -e production -- npm run codes -- off CODE            # stop a code (on CODE to restart it)
 
+## What people told us (from inside the app)
+
+    vercel env run -e production -- npm run notes                        # read them all
+    vercel env run -e production -- npm run notes -- done ID             # delete one you've dealt with
+
 ## Who's waiting for Windows
 
     vercel env run -e production -- npm run waiting                      # emails from the landing page

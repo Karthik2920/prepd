@@ -201,7 +201,7 @@ function renderAiCards() {
   // Prepd's own AI is a card once there's a code; until then it's the box to type one in.
   const real = providerList.filter((p) => p.id !== "mock" && (p.id !== "prepd" || mine));
   // Gemini is planned: show it so people know it's coming, but it can't be picked yet.
-  const cards = [...real, { id: "gemini", label: "Gemini", soon: true }];
+  const cards = providerList.some((p) => p.id === "claude") ? [...real, { id: "gemini", label: "Gemini", soon: true }] : real;
   const row = $("#ai-row");
   row.querySelectorAll(".ai-opt, .ai-mock").forEach((n) => n.remove());
   for (const p of cards) {
@@ -1743,7 +1743,7 @@ async function deleteJob(id) {
 }
 
 async function forgetEverything() {
-  if (!confirm("Delete everything Prepd has saved on this Mac: your resume, every job, interview and chat? This can't be undone.")) return;
+  if (!confirm("Delete everything Prepd has saved on this Mac: your resume, every job, interview and chat, and any job site you signed in to? This can't be undone.")) return;
   clearTimeout(saveTimer);
   store = null; // nothing may be saved after this
   await call("forgetData").catch(() => {});
@@ -2430,5 +2430,42 @@ window.addEventListener("resize", placeThumbs);
 document.fonts.ready.then(placeThumbs); // widths change once the system font is ready
 placeThumbs();
 $("#forget").addEventListener("click", forgetEverything);
+$("#privacy").addEventListener("click", () => window.open("https://karthiksaraf.dev/prepd/privacy"));
+
+// A newer Prepd: a quiet link at the top, only when there is one.
+$("#newer").addEventListener("click", () => window.open("https://karthiksaraf.dev/prepd#get"));
+const checkNewer = async () => { const { version } = await call("newerPrepd").catch(() => ({})); $("#newer").hidden = !version; if (version) $("#newer").title = `Prepd ${version} is ready`; };
+checkNewer();
+setInterval(checkNewer, 12 * 3600 * 1000); // for anyone who never quits it
+
+// A note to us. It says exactly what goes with it, and what doesn't.
+async function openNote() {
+  setStatus("#note-status", "");
+  $("#note-close").textContent = "Not now";
+  $("#note-send").hidden = false;
+  $("#note").showModal();
+  $("#note-text").focus();
+  const a = await call("aboutNote").catch(() => null);
+  if (a) $("#note-about").textContent = `Sends what you write here, your Prepd and macOS versions (${a.app}, ${a.mac})${a.problem ? `, and the last error (${a.problem})` : ""}. Never your resume, job or answers.`;
+}
+for (const b of $$("[data-note]")) b.addEventListener("click", openNote);
+$("#note-close").addEventListener("click", () => $("#note").close());
+$("#note-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const send = $("#note-send");
+  if (send.disabled) return;
+  if ($("#note-text").value.trim().length < 3) { setStatus("#note-status", "Write a few words first.", true); return $("#note-text").focus(); }
+  send.disabled = true;
+  setStatus("#note-status", "Sending…");
+  try {
+    await call("sendNote", { text: $("#note-text").value, email: $("#note-email").value.trim() });
+    $("#note-text").value = "";
+    send.hidden = true;
+    $("#note-close").textContent = "Close";
+    setStatus("#note-status", "Sent. Thank you, a person will read it.");
+    $("#note-close").focus();
+  } catch (err) { setStatus("#note-status", err.message, true); }
+  finally { send.disabled = false; }
+});
 addEventListener("beforeunload", () => { if (store && saveTimer) { capture(); call("saveData", { json: JSON.stringify(store) }); } });
 // flow.js (loaded next) starts the app, once everything both files need exists.

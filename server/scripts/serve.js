@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
 export function serve(handlers, port = 0) {
-  const routes = { "/api/ask": handlers.ask, "/api/code": handlers.code, "/api/wait": handlers.wait };
+  const routes = { "/api/ask": handlers.ask, "/api/code": handlers.code, "/api/wait": handlers.wait, "/api/note": handlers.note };
   const server = createServer(async (q, s) => {
     const run = ["POST", "OPTIONS"].includes(q.method) && routes[q.url];
     if (!run) { s.writeHead(404).end(); return; }

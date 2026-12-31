@@ -27,6 +27,7 @@
   <header id="top">
     <b class="brand" role="img" aria-label="Prepd">pr<i>um</i>epd</b>
     <div id="top-right">
+      <button type="button" class="quiet" id="newer" hidden>Get the new Prepd</button>
       <button type="button" class="quiet" id="ask-here">Ask</button>
       <button type="button" class="quiet" id="sounds" aria-pressed="false">Turn sounds off</button>
       <button type="button" class="quiet" id="mute" aria-pressed="false">Mute voices</button>
@@ -112,7 +113,7 @@
           <div class="row"><button type="button" class="quiet" data-desk="job">Back to the job</button></div>
         </div>
       </div>
-      <p class="privacy">Your work is saved on this Mac. <button type="button" class="quiet" id="forget">Delete it all</button></p>
+      <p class="privacy">Your work is saved on this Mac. <button type="button" class="quiet" id="forget">Delete it all</button> <button type="button" class="quiet" id="privacy">Privacy</button> <button type="button" class="quiet" data-note>Tell us what to fix</button></p>
     </section>
 
     <!-- ================= The hallway ================= -->
@@ -485,6 +486,7 @@
               <button type="button" class="quiet" id="iv-room-open">Hear them again</button>
               <button type="button" class="quiet" id="iv-look">Look around</button>
               <button type="button" class="quiet" id="iv-more">See all scores</button>
+              <button type="button" class="quiet" data-note>Tell us what to fix</button>
             </div>
             <p class="status" id="iv-copy-status" role="status" aria-live="polite"></p>
           </div>
@@ -556,6 +558,20 @@
     <div class="ai-row" id="ai-row" role="radiogroup" aria-label="AI model"><span class="sel-ring" id="sel-ring" aria-hidden="true"></span></div>
     <p class="status" id="ai-status" role="status" aria-live="polite"></p>
     <button type="button" class="btn" id="ai-close">Done</button>
+  </dialog>
+
+  <!-- ================= A note to us ================= -->
+  <dialog class="ai" id="note" aria-labelledby="note-title">
+    <form id="note-form" novalidate>
+      <h2 id="note-title">What should we fix?</h2>
+      <label class="sr-only" for="note-text">What happened, or what would help</label>
+      <textarea id="note-text" rows="5" maxlength="2000" placeholder="What went wrong, or what would help you more?"></textarea>
+      <label for="note-email">Your email, if you’d like a reply</label>
+      <input id="note-email" type="email" autocomplete="email" maxlength="200" placeholder="Optional">
+      <p class="small" id="note-about"></p>
+      <p class="status" id="note-status" role="status" aria-live="polite"></p>
+      <div class="row"><button type="submit" class="btn" id="note-send">Send</button><button type="button" class="link small-link" id="note-close">Not now</button></div>
+    </form>
   </dialog>
 
   <script src="vendor/gsap.min.js"></script>

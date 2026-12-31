@@ -56,7 +56,7 @@ export function ollamaProvider(hostSetting = process.env.OLLAMA_HOST) {
     } catch (err) {
       if (err.name === "AbortError") throw new AiError("timeout", "The local AI took too long. Smaller models are faster: try one with 7B or fewer parameters.");
       if (err instanceof AiError) throw err;
-      if (err.status === 404) throw new AiError("not_installed", `That model isn't downloaded. Run \`ollama pull ${SUGGESTED_MODEL}\` in Terminal.`);
+      if (err.status === 404) throw new AiError("not_installed", `The free AI isn't on this Mac any more. Click the AI's name at the top to set it up again.`);
       if (err.status) throw new AiError("failed", "The local AI returned an error. Check the Ollama app is up to date.", err.message);
       throw new AiError("not_installed", "Ollama isn't running. Open the Ollama app, then try again.", err.message);
     } finally {
@@ -66,7 +66,8 @@ export function ollamaProvider(hostSetting = process.env.OLLAMA_HOST) {
 
   async function models() {
     const out = await call("/api/tags", { timeoutMs: 1500 });
-    return (out.models || []).map((m) => m.name).filter(Boolean);
+    // Ollama can also list models that run on its own servers. Never those: "stays on this Mac" has to be true.
+    return (out.models || []).filter((m) => m.name && !m.remote_host && !m.remote_model && !/[:-]cloud$/i.test(m.name)).map((m) => m.name);
   }
 
   return {

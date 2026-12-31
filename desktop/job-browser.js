@@ -17,6 +17,9 @@ export function onJobPageChange(fn) {
   notify = fn;
 }
 
+// "Delete it all" also signs you out of any job site you opened here.
+export async function forgetJobSites() { closeJobPage(); const ses = browserSession(); await ses.clearStorageData(); await ses.clearCache(); }
+
 let sessionReady = false;
 function browserSession() {
   const ses = session.fromPartition(PARTITION);

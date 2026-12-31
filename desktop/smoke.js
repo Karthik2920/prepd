@@ -24,7 +24,7 @@ const LOOK = `(() => {
     let base = solid || (document.body.dataset.look === "desk" ? [75, 20, 36, 1] : wall(hall));
     for (const l of layers.reverse()) base = [0, 1, 2].map((i) => l[i] * l[3] + base[i] * (1 - l[3])).concat(1); return base; };
   const main = document.querySelector("#main"), hall = document.body.dataset.look === "hall";
-  for (const n of document.querySelectorAll("#main :is(h1,h2,h3,p,b,li,button,a,small,label,summary,textarea,span), #top button, #out, #plan button, #ai[open] *")) {
+  for (const n of document.querySelectorAll("#main :is(h1,h2,h3,p,b,li,button,a,small,label,summary,textarea,span), #top button, #out, #plan button, #ai[open] *, #note[open] *")) {
     const own = n.tagName === "TEXTAREA" ? n.value || n.placeholder : [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join("").trim();
     if (!own || n.disabled || n.closest("[hidden], .sr-only, .q:not(.on), .no-check") || !n.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
     const r = n.getBoundingClientRect(), s = getComputedStyle(n);
@@ -39,6 +39,19 @@ const LOOK = `(() => {
   if (main.scrollWidth > main.clientWidth + 1) out.push("page is " + (main.scrollWidth - main.clientWidth) + "px too wide");
   return [...new Set(out)].slice(0, 6).join(" | ");
 })()`;
+
+// Prepd's website and server, pretended: a newer version, and notes that fail once and then arrive.
+let notes = null;
+export async function pretendOnline() {
+  const [{ makeNote }, { memoryStore }, { createServer }] = await Promise.all([import(new URL("../server/lib/note.js", import.meta.url)), import(new URL("../server/lib/store.js", import.meta.url)), import("node:http")]);
+  notes = memoryStore(); const note = makeNote({ store: notes }); let down = true;
+  await new Promise((done) => createServer((q, r) => { let b = ""; q.on("data", (c) => { b += c; }).on("end", async () => {
+    if (q.url === "/prepd/version.json") return r.end('{"version":"99.0.0"}');
+    if (down) { down = false; return r.writeHead(500).end("{}"); }
+    const res = await note(new Request("http://x/api/note", { method: "POST", headers: { "x-prepd": q.headers["x-prepd"] || "" }, body: b }));
+    r.writeHead(res.status).end(await res.text());
+  }); }).listen(8790, "127.0.0.1", done));
+}
 
 export function runSmoke(win, part) {
   let failed = 0;
@@ -400,6 +413,20 @@ export function runSmoke(win, part) {
       async 6() {
         const { createServer } = await import("node:http"), appDir = process.env.PREPD_OLLAMA_APP;
         await until("AI list", `document.querySelector("#provider option[value=mock]") !== null`);
+        // The Prepd people download: no Claude or ChatGPT plans, a newer version on offer, and a way to write to us.
+        await ok("only the free AI is offered", `[...document.querySelectorAll(".ai-opt")].map((b) => b.dataset.ai).join() === "ollama"`);
+        await ok("a plan can't be used by its name either", `window.prepd.chat({ provider: "claude", resume: "x", jd: "x", messages: [] }).then((r) => !r.ok)`);
+        await until("the newer Prepd shows", `!document.querySelector("#newer").hidden`);
+        await js(`document.querySelector("#ai").open = false; 1`); await shot("00-newer");
+        await click("[data-note]"); await until("what goes with it", `document.querySelector("#note-about").textContent.includes("Never your resume")`);
+        await shot("00-note"); await click("#note-send");
+        await ok("an empty note is stopped", `document.querySelector("#note-status").textContent.includes("few words") && document.querySelector("#note").open`);
+        await type("#note-text", "It broke here."); await js(`document.querySelector("#note-email").value = "me@example.com"; 1`); await click("#note-send");
+        await until("a failed send keeps the words", `document.querySelector("#note-status").textContent.includes("try again") && document.querySelector("#note-text").value === "It broke here."`);
+        await click("#note-send"); await until("sent", `document.querySelector("#note-status").textContent.startsWith("Sent")`);
+        const sent = Object.values(await notes.notes());
+        if (sent.length !== 1 || sent[0].text !== "It broke here." || !sent[0].app || !sent[0].mac) bad("the note arrived wrong", JSON.stringify(sent));
+        await shot("00-sent"); await click("#note-close");
         await rm(appDir, { recursive: true, force: true });
         await js(`document.querySelector("#ai").open = false; 1`);
         await click("#model-pill"); await click('[data-ai="ollama"]');

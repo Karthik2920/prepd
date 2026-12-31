@@ -16,11 +16,14 @@ export function redisStore(env = process.env) {
     waiting: async () => (await r.hgetall("waiting")) || {},
     saveWaiting: (email, info) => r.hset("waiting", { [email]: info }),
     forgetWaiting: (email) => r.hdel("waiting", email),
+    notes: async () => (await r.hgetall("notes")) || {},
+    saveNote: (id, note) => r.hset("notes", { [id]: note }),
+    dropNote: (id) => r.hdel("notes", id),
   };
 }
 
 export function memoryStore() {
-  const n = new Map(), codes = new Map(), waiting = new Map();
+  const n = new Map(), codes = new Map(), waiting = new Map(), notes = new Map();
   return {
     async add(key, by) { n.set(key, (n.get(key) || 0) + by); return n.get(key); },
     async count(key) { return n.get(key) || 0; },
@@ -31,5 +34,8 @@ export function memoryStore() {
     async waiting() { return Object.fromEntries(waiting); },
     async saveWaiting(email, info) { waiting.set(email, info); },
     async forgetWaiting(email) { return Number(waiting.delete(email)); },
+    async notes() { return Object.fromEntries(notes); },
+    async saveNote(id, note) { notes.set(id, note); },
+    async dropNote(id) { return Number(notes.delete(id)); },
   };
 }

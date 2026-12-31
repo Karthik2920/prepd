@@ -100,3 +100,9 @@ test("a Mac with less memory gets the smaller AI", () => {
   assert.equal(suggestFor(16 * 2 ** 30).model, "qwen2.5:7b");
   assert.equal(suggestFor(8 * 2 ** 30).model, "llama3.2:3b");
 });
+
+test("an AI that runs on Ollama's own servers is never used", async () => {
+  const { server, host } = await fakeOllama(() => [200, { models: [{ name: "gpt-oss:120b-cloud" }, { name: "qwen3:cloud" }, { name: "mine", remote_host: "https://ollama.com" }] }]);
+  assert.deepEqual(await ollamaProvider(host).detect(), { installed: true, signedIn: false, model: "" });
+  server.close();
+});
